@@ -24,16 +24,27 @@ for (const [kind, K] of Object.entries(kinds)) for (const [name, c] of Object.en
   for (let f = 0; f < A.frames; f++) for (const d of [1, -1]) h.update(Buffer.from(K.draw(c, anim, f, d).buffer));
   now[`${kind}/${name}/${anim}`] = h.digest('hex').slice(0, 16);
 }
+// Cover every large eye style and jaw without baking a whole giant sheet per preset.
+// Front view, blink, turn, then a rotated face with an open mouth.
+for (const name of ['boy', 'zombie', 'skeleton', 'grey', 'blorb', 'krag', 'oog', 'yeti']) {
+  const h = crypto.createHash('sha1');
+  for (const giant of [1.75, 2.5, 4]) {
+    const c = { ...(P.presets[name] || P.aliens[name]), giant };
+    for (const [anim, f] of [['idle', 16], ['idle', 14], ['idle', 24], ['fall', 3]])
+      h.update(P.renderPixels(c, anim, f));
+  }
+  now[`faces/${name}`] = h.digest('hex').slice(0, 16);
+}
 let failed = 0;
-if (update || !fs.existsSync(GOLD)) { fs.writeFileSync(GOLD, JSON.stringify(now, null, 1) + '\n'); console.log(`wrote ${Object.keys(now).length} references to tests/golden.json`); }
+if (update) { fs.writeFileSync(GOLD, JSON.stringify(now, null, 1) + '\n'); console.log(`wrote ${Object.keys(now).length} references to tests/golden.json`); }
 else {
   const old = JSON.parse(fs.readFileSync(GOLD, 'utf8')), changed = [], gone = Object.keys(old).filter(k => !(k in now)), added = Object.keys(now).filter(k => !(k in old));
   for (const k in now) if (k in old && old[k] !== now[k]) changed.push(k);
-  console.log(`reference: ${Object.keys(now).length} animations, ${changed.length} changed, ${added.length} new, ${gone.length} missing`);
+  console.log(`reference: ${Object.keys(now).length} checks, ${changed.length} changed, ${added.length} new, ${gone.length} missing`);
   for (const k of changed.slice(0, 30)) console.log('  changed', k);
   for (const k of added.slice(0, 10)) console.log('  new    ', k);
   for (const k of gone.slice(0, 10)) console.log('  missing', k);
-  if (changed.length || gone.length) failed++;
+  if (changed.length || gone.length || added.length) failed++;
 }
 
 // Nothing may touch the top, left or right edge of its frame (the bottom row is floor). Spiders hanging on silk are let off the top.

@@ -1,13 +1,13 @@
 {
   "name": "pixel-folk",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "private": true,
   "description": "Procedural, animated pixel characters for 2D web games, and the maker page to design them.",
   "scripts": {
-    "test": "node tests/frames.cjs",
+    "test": "node tests/motion.cjs && node tests/frames.cjs",
     "test:quick": "node tests/frames.cjs --quick",
-    "test:page": "node tests/page.mjs",
-    "test:safari": "node tests/page.mjs --webkit",
+    "test:page": "node tests/workflow.mjs && node tests/page.mjs",
+    "test:safari": "node tests/workflow.mjs --webkit && node tests/page.mjs --webkit",
     "golden": "node tests/frames.cjs --update"
   },
   "devDependencies": {

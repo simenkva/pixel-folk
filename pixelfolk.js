@@ -1,4 +1,4 @@
-/*! PixelFolk 1.11 - procedural, animated pixel characters for 2D web games.
+/*! PixelFolk 1.12 - procedural, animated pixel characters for 2D web games.
  *  No dependencies, no image files: every frame is drawn from a small config object.
  *
  *  Quick start (live):
@@ -13,8 +13,10 @@
  *  Quick start (sprite sheet for Phaser, PixiJS and others):
  *    const { canvas, atlas } = PixelFolk.bake(config);
  */
-(function (root, factory) {
+(function install(root, factory) {
   const api = factory();
+  // A local file cannot fetch itself. Keep a standalone copy available to offline game kits.
+  api.source = () => '(' + install.toString() + ')(typeof self !== "undefined" ? self : this, ' + factory.toString() + ');\n';
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.PixelFolk = api;
 })(typeof self !== 'undefined' ? self : this, function () {
@@ -36,16 +38,16 @@
       martian: '#8fd25a', grey: '#b4bcc6', violet: '#a98be0', crimson: '#df6a5c'
     },
     cloth: {
-      red: '#d8313a', orange: '#f0822e', yellow: '#f7c53b', lime: '#8cc63e', green: '#2f9a4f',
+      red: '#ed3943', orange: '#f0822e', yellow: '#f7c53b', lime: '#8cc63e', green: '#29af60',
       teal: '#249a9c', blue: '#3a6fd0', violet: '#7c4fc4', pink: '#f283b6',
-      brown: '#8a5a3c', white: '#fbf6ee', grey: '#8d8a9c', black: '#474058'
+      brown: '#8a5a3c', white: '#fffaf0', grey: '#8d8a9c', black: '#3b354e'
     },
     hair: {
-      snow: '#fbf6ee', blond: '#f5cc58', ginger: '#dc6b2c', brown: '#7a4a30', black: '#3d3346',
+      snow: '#fffaf0', blond: '#f5cc58', ginger: '#dc6b2c', brown: '#7a4a30', black: '#3d3346',
       pink: '#f47fb5', moss: '#5f7b48'
     }
   };
-  const INK = '#1f1328';
+  const INK = '#211935';
 
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   const pack = c => ((255 << 24) | (round(c[2]) << 16) | (round(c[1]) << 8) | round(c[0])) >>> 0;
@@ -55,7 +57,12 @@
   function ramp(hex) {
     if (ramps[hex]) return ramps[hex];
     const c = rgb(hex);
-    return ramps[hex] = [mix(c, [255, 246, 214], .42), c, mix(c, [70, 28, 104], .3), mix(c, [34, 14, 48], .66)].map(pack);
+    return ramps[hex] = [mix(c, [255, 228, 157], .52), c, mix(c, [54, 31, 116], .38), mix(c, [30, 15, 60], .68)].map(pack);
+  }
+  // A small rim keeps the eyes legible against very dark fur or feathers, including custom colours.
+  function darkColour(value) {
+    const [r, g, b] = rgb(value);
+    return r * .3 + g * .59 + b * .11 < 85;
   }
   const ink = pack(rgb(INK)), mix32 = (a, b) => ((a >>> 1 & 0x7f7f7f7f) + (b >>> 1 & 0x7f7f7f7f) | 0xff000000) >>> 0;
   const cloth = n => ramp(COLORS.cloth[n] || n);
@@ -109,14 +116,30 @@
       x -= this.qx; y -= this.py;
       return [this.ox + (x * this.c - y * this.s) * this.k, this.oy + (x * this.s + y * this.c) * this.k];
     }
-    fill(shape, color, o = {}) {
-      const { px, m, c, s, ox, oy, qx, py, n: N } = this, [x0, y0, x1, y1] = shape.box;
+    bounds([x0, y0, x1, y1]) {
       let a = 1e9, b = 1e9, d = -1e9, e = -1e9;
       for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
         const p = this.toCell(x, y);
         a = min(a, p[0]); b = min(b, p[1]); d = max(d, p[0]); e = max(e, p[1]);
       }
-      a = max(1, floor(a) - 1); b = max(1, floor(b) - 1); d = min(N - 2, floor(d) + 1); e = min(this.low, floor(e) + 1);
+      return [max(1, floor(a) - 1), max(1, floor(b) - 1), min(this.n - 2, floor(d) + 1), min(this.low, floor(e) + 1)];
+    }
+    // Flat local detail. A colour function can leave a pixel untouched by returning zero.
+    // Unlike a stamp, this follows the exact scale and rotation without clearing the shape mask.
+    mark(shape, color, only) {
+      const { px, c, s, ox, oy, qx, py, n, k } = this, [a, b, d, e] = this.bounds(shape.box);
+      for (let y = b; y <= e; y++) for (let x = a; x <= d; x++) {
+        const i = y * n + x;
+        if (only && !only[i]) continue;
+        const X = (x + .5 - ox) / k, Y = (y + .5 - oy) / k;
+        const u = X * c + Y * s + qx, v = -X * s + Y * c + py;
+        if (!shape.hit(u, v)) continue;
+        const value = typeof color === 'function' ? color(u, v) : color;
+        if (value) px[i] = value;
+      }
+    }
+    fill(shape, color, o = {}) {
+      const { px, m, c, s, ox, oy, qx, py, n: N } = this, [a, b, d, e] = this.bounds(shape.box);
       m.fill(0);
       const isFn = typeof color === 'function', dep = (o.depth || 1) * this.K, k = this.k;
       const local = (x, y) => { const X = (x + .5 - ox) / k, Y = (y + .5 - oy) / k; return [X * c + Y * s + qx, -X * s + Y * c + py]; };
@@ -383,7 +406,7 @@
 
   function measure(c) {
     const bone = c.skin === 'bone';
-    const leg = lerp(7, 12.5, c.tall) * (c.fur === 'shaggy' ? .8 : 1), torso = lerp(8.5, 11.5, c.tall) + c.wide + (c.fur === 'shaggy' ? 2 : 0), R0 = lerp(5.6, 8.2, c.head), R = R0 * (1 + (c.brain || 0) * .55);   // a giant's brain stops growing before it leaves the picture
+    const leg = lerp(9.5, 14, c.tall) * (c.fur === 'shaggy' ? .8 : 1), torso = lerp(10, 12.5, c.tall) + c.wide + (c.fur === 'shaggy' ? 2 : 0), R0 = lerp(6.4, 9.5, c.head), R = R0 * (1 + (c.brain || 0) * .55);   // a giant's brain stops growing before it leaves the picture
     const W = bone && c.top === 'none' ? lerp(3.6, 6, c.wide) : lerp(3.4, 7.8, c.wide) + (c.fur === 'shaggy' ? 1.2 : 0);
     const hat = { santa: 4, elf: 9, beanie: 4, tophat: 8, crown: 4, halo: 5, earflaps: 2 }[c.hat] || 0;
     const tallness = leg + torso + R * 2 - 1.5 + hat + ({ bobbles: 7, stalks: 7, horns: 4 }[c.antennae] || 0);
@@ -394,19 +417,30 @@
   // pace sets the walk, rush sets the run. Steps are timed from real speed and leg length.
 
   const STEP = {
-    walk: { stroll: 5.4, skip: 4.8, waddle: 4, shuffle: 3.8, float: 6 },
-    run: { stroll: 7.6, skip: 7.4, waddle: 5.6, shuffle: 6.4, float: 8 },
+    walk: { stroll: 6.6, skip: 6.4, waddle: 6, shuffle: 4.8, float: 6 },
+    run: { stroll: 9, skip: 8.8, waddle: 8, shuffle: 8.4, float: 8 },
     crawl: { stroll: 3.6, skip: 3.6, waddle: 3.4, shuffle: 4, float: 5 }
   };
   const legScale = c => lerp(.8, 1.2, c.tall);
   const stepOf = (c, anim) => STEP[anim][c.walk] * legScale(c);
+  // Each cycle has eight drawings. Choose default travel speeds from the gait,
+  // so short characters take shorter steps without having to spin their legs faster.
+  const perSecond = (distance, fps) => round(distance * fps / 8);
+  const frameRate = (distance, speed) => clamp(8 * abs(speed) / distance, 1.5, 30);
+  function stride(c, anim) {
+    // During stance the foot travels twice the reach, projected onto the screen.
+    const travel = anim === 'walk' ? 4 * sin(1.18) : anim === 'run' ? 2 * sin(1.23) / .375 : 2 * sin(1.08) / .6;
+    return stepOf(c, anim) * c.giant * travel;
+  }
   /** Suggested speeds in pixels per second, at scale 1. */
   function speeds(config) {
-    const c = normalize(config), g = (c.giant || 1) ** .6, walk = lerp(14, 100, c.pace), run = max(walk * 1.25, lerp(80, 175, c.rush));
-    return { crawl: round(clamp(walk * .5, 15, 34) * g), walk: round(walk * g), run: round(run * g) };
+    const c = normalize(config), weight = c.giant ** -.4;
+    const walk = perSecond(stride(c, 'walk'), lerp(5, 17, c.pace) * weight);
+    const crawl = perSecond(stride(c, 'crawl'), lerp(6, 13, c.pace) * weight);
+    const run = perSecond(stride(c, 'run'), lerp(14, 23, c.rush) * weight);
+    return { crawl, walk, run: max(run, round(walk * 1.25)) };
   }
-  /** Frames per second that match a speed. */
-  const cadence = (c, anim, speed) => clamp(8 * abs(speed) / (stepOf(c, anim) * (c.giant || 1) * 5.6), 1.5, 22);
+  const cadence = (c, anim, speed) => frameRate(stride(c, anim), speed);
 
   // ------------------------------------------------------------------ poses
   // f = forwards, s = sideways, h = height. Hands are measured in arm lengths from the shoulder.
@@ -417,46 +451,63 @@
     flap: .5, flop: 0, sway: 0, hatLift: 0, t: 0, tilt: 0, hip: null, hipF: 0, hold: -1
   });
 
-  const LOOKS = [[0, .45], [5, .45], [7, -.95], [13, -.95], [15, 0], [18, 0], [20, 1.05], [26, 1.05], [28, .45], [32, .45]];
+  const LOOKS = [[0, .26], [8, .26], [10, -.14], [12, -.56], [14, -.56], [16, 0], [21, 0], [24, .6], [27, .6], [30, .26], [32, .26]];
   const track = (keys, x) => {
     let i = 1; while (i < keys.length - 1 && keys[i][0] < x) i++;
     const [a, va] = keys[i - 1], [b, vb] = keys[i];
     return lerp(va, vb, clamp((x - a) / (b - a), 0, 1));
   };
 
+  // Shuffle with the nearer arm slightly higher and the far hand reaching past it.
+  // Mirror the reach with the view so the hands stay distinct in both directions.
+  function shuffleReach(p, dir, phase, running) {
+    const near = dir > 0 ? 0 : 1;
+    p.hands[near] = { reaching: true, f: .87, s: .17,
+      h: running ? -.17 + .16 * sin(phase) : -.1 + .1 * sin(phase) };
+    p.hands[1 - near] = { reaching: true, f: .95, s: .2,
+      h: running ? -.22 + .11 * sin(phase + 2.4) : -.24 + .08 * cos(phase) };
+  }
+
   function pose(c, anim, frame, dir = 1) {
     const p = still(), A = ANIMS[anim], n = A.frames, u = frame / n, w = c.walk, M = measure(c);
     p.t = frame;
     if (anim === 'idle') {
       const b = sin(u * TAU * 2);
-      p.yaw = .42 * dir; p.headYaw = track(LOOKS, frame) * dir; p.look = clamp(p.headYaw * 1.3, -1, 1);
-      p.bob = b > .1 ? 1 : 0; p.flop = -b * .4;
-      if (frame === 3 || frame === 14 || frame === 17 || frame === 29) p.face = 'blink';
+      p.yaw = (.28 + b * .035) * dir; p.headYaw = track(LOOKS, frame) * dir; p.look = clamp(p.headYaw * 1.3, -1, 1);
+      p.bob = b > .25 ? 1 : 0; p.flop = -b * .4;
+      if (frame === 14 || frame === 28) p.face = 'blink';
       p.flap = .5 + .5 * sin(u * TAU * 4);
-      for (const h of p.hands) h.h += b * .03;
+      p.sway = sin(u * TAU) * .7; p.drape = dir * (.87 + p.sway * .09);
+      for (let i = 0; i < 2; i++) {
+        p.feet[i].s = 1.25; p.feet[i].rest = true;
+        p.hands[i].h += .11 + b * .035;
+        p.hands[i].s = .4 + b * .04;
+      }
       if (w === 'shuffle') { p.hands[0] = { f: .25, s: .35, h: -.82 }; p.hands[1] = { f: .6, s: .2, h: -.5 + b * .06 }; p.lean = 1; p.nod = 1; p.feet[0].s = .8; }
       if (w === 'float') { p.lift = 4 + sin(u * TAU * 2) * 1.2; p.air = true; p.feet[0].h = -1; p.feet[1].f = -1.6; p.flap = .5 + .5 * sin(u * TAU * 8); }
     } else if (anim === 'walk') {
-      p.yaw = p.headYaw = .98 * dir; p.headYaw = .82 * dir; p.look = dir;
-      const G = { stroll: [5.4, 2.4, 1.2], skip: [4.8, 3.4, 2], waddle: [4, 2, .8], shuffle: [3.8, 1, .8], float: [0, 0, 1] }[w];
+      p.yaw = 1.18 * dir; p.headYaw = (.62 + .05 * sin(u * TAU)) * dir; p.look = dir;
+      const [clearance, bounce] = { stroll: [3.2, 1.2], skip: [4.2, 2], waddle: [2.8, .8], shuffle: [1.8, .8], float: [0, 1] }[w];
       const stride = w === 'float' ? 0 : stepOf(c, 'walk');
       for (let i = 0; i < 2; i++) {
         const q = (u + i * .5) % 1, F = p.feet[i], H = p.hands[i];
-        if (q < .5) { F.f = lerp(stride, -stride, q * 2); F.p = q < .08 ? -.5 : q > .42 ? .35 : 0; }
-        else { const v = q * 2 - 1; F.f = -cos(v * PI) * stride; F.h = sin(v * PI) * G[1]; F.p = v < .45 ? .8 : v > .75 ? -.4 : .1; }
+        if (q < .5) { F.f = lerp(stride, -stride, q * 2); F.p = q === 0 ? -.31 : 0; }
+        else { const v = q * 2 - 1; // Roll off the toe, tuck the heel, then reach forward for contact.
+          F.f = -cos(v * PI - .32 * sin(v * PI)) * stride;
+          F.h = sin(v * PI) * clearance; F.p = .68 * cos(v * PI); }
         const sw = cos(q * TAU);
         H.f = -sw * .62 + .12; H.h = -.82 + abs(sw) * .14; H.s = .22;
         if (w === 'skip') { H.f = -sw * .8 + .1; H.h = -.66 + abs(sw) * .22; H.s = .4; }
-        if (w === 'waddle') { H.f = -sw * .3 + .1; H.s = .55; H.h = -.72; }
+        if (w === 'waddle') { H.f = -sw * .57 + .08; H.s = .36; H.h = -.76 + abs(sw) * .14; }
       }
       const b = cos(u * TAU * 2);
-      p.bob = b * G[2] * .6 + .4; p.flop = -sin(u * TAU * 2 + .6) * .8; p.lean = 1; p.sway = sin(u * TAU);
+      p.bob = cos(u * TAU * 2 - .9) * bounce * .8; p.flop = -sin(u * TAU * 2 + .6) * .8; p.lean = 1; p.sway = sin(u * TAU);
       p.flap = .5 + .5 * sin(u * TAU * 2);
       if (w === 'skip') p.lift = max(0, -b) * 1.8;
-      if (w === 'waddle') { p.roll = sin(u * TAU) * 1.5; p.lean = 0; p.yaw = .85 * dir; }
+      if (w === 'waddle') { p.roll = sin(u * TAU) * 1.25; p.lean = .5; }
       if (w === 'shuffle') {
         p.feet[1].h = 0; p.feet[1].p = .25; p.lean = 2.2; p.nod = 1.2; p.headYaw = .7 * dir;
-        p.hands[0] = { f: .92, s: .12, h: .04 + sin(u * TAU) * .12 }; p.hands[1] = { f: .9, s: -.05, h: -.18 + cos(u * TAU) * .1 };
+        shuffleReach(p, dir, u * TAU, false);
       }
       if (w === 'float') {
         p.lift = 5 + sin(u * TAU) * 1.2; p.air = true; p.lean = 2;
@@ -464,20 +515,29 @@
         p.hands[0] = { f: .5, s: .4, h: -.5 }; p.hands[1] = { f: .2, s: .5, h: -.6 };
       }
     } else if (anim === 'run') {
-      p.yaw = 1.05 * dir; p.headYaw = .85 * dir; p.look = dir; p.tilt = .22;
+      p.yaw = 1.23 * dir; p.headYaw = .68 * dir; p.look = dir; p.tilt = .22;
       const A = stepOf(c, 'run'), b = cos(u * TAU * 2), wild = w === 'shuffle';
       for (let i = 0; i < 2; i++) {
         const q = (u + i * .5) % 1, F = p.feet[i], sw = cos(q * TAU);
-        if (q < .4) { F.f = lerp(A * .8, -A, q / .4); F.p = q > .3 ? .6 : 0; }
-        else { const v = (q - .4) / .6; F.f = lerp(-A, A * .8, v * v * (3 - 2 * v)); F.h = sin(v * PI) * (4 + M.leg * .28) * (v < .5 ? 1.15 : 1); F.p = v < .6 ? 1.1 : -.2; }
-        p.hands[i] = { f: -sw * .62 + .18, s: .25, h: -.42 + (sw < 0 ? .28 : 0) * -sw };
-        if (w === 'skip') p.hands[i] = { f: -sw * .85, s: .4, h: -.3 + abs(sw) * .3 };
-        if (w === 'waddle') p.hands[i] = { f: -sw * .35 + .1, s: .75, h: -.2 + sw * .2 };
-        if (wild) p.hands[i] = { f: .88, s: .2, h: .12 + sin(u * TAU * 2 + i * 2.4) * .34 };
+        if (q < .375) {
+          F.f = lerp(A, -A, q / .375); F.p = q === 0 ? -.28 : 0;
+        } else {
+          const v = (q - .375) / .625;
+          F.f = -A * cos(v * PI - sin(v * TAU) * .26);
+          F.h = sin(v * PI) * M.leg * (.48 + .18 * cos(v * PI));
+          F.p = 1.16 * cos(v * PI * .7);
+        }
+        // Drive the elbow back on the recovery, bring the fist up on the push.
+        p.hands[i] = { f: -sw * .79 + .1, s: .3, h: -.52 + .46 * max(0, -sw) + .2 * max(0, sw) };
+        if (w === 'skip') p.hands[i].h += .22;
+        if (w === 'waddle') p.hands[i].s = .5;
       }
-      p.bob = b * 1.4 + .8; p.lift = max(0, -b) * 2.6; p.flop = -sin(u * TAU * 2 + .6); p.sway = sin(u * TAU) * 1.4; p.flap = frame % 2; p.lean = 1;
-      if (w === 'waddle') { p.roll = sin(u * TAU) * 2; p.tilt = .06; }
-      if (wild) { p.tilt = .42; p.face = 'mad'; p.roll = sin(u * TAU) * 1.2; }
+      p.bob = sin(u * TAU * 2) * 1.1; p.lift = max(0, -sin(u * TAU * 2)) * 2.3; p.flop = -sin(u * TAU * 2 + .6); p.sway = sin(u * TAU) * 1.4; p.flap = .5 + .5 * b; p.lean = 1;
+      if (w === 'waddle') { p.roll = sin(u * TAU) * 2; p.tilt = .14; }
+      if (wild) {
+        p.tilt = .32; p.face = 'mad'; p.roll = sin(u * TAU) * 1.2;
+        shuffleReach(p, dir, u * TAU * 2, true);
+      }
       if (w === 'float') {
         p.tilt = .95; p.lift = 8 + sin(u * TAU) * 1.2; p.air = true; p.bob = 0;
         p.feet = [{ f: -M.leg * .95, s: 0, h: M.leg * .42, p: 1.2 }, { f: -M.leg, s: 0, h: M.leg * .55 + sin(u * TAU * 2), p: 1.3 }];
@@ -508,13 +568,14 @@
         p.hands = [{ f: .8, s: .3, h: -.35 }, { f: .6, s: .4, h: -.5 }]; p.hip = max(3.2, M.D * .8);
       }
     } else if (anim === 'jump') {
-      p.yaw = .8 * dir; p.headYaw = .7 * dir; p.look = dir; p.flap = frame % 2;
+      p.yaw = .8 * dir; p.headYaw = .7 * dir; p.look = dir; p.flap = .5 + .5 * cos(frame * PI / 2);
       const k = ['crouch', 'crouch', 'rise', 'rise', 'rise', 'peak', 'drop', 'drop', 'land', 'land'][frame];
       if (k === 'crouch') { p.squash = frame ? 1 : .5; p.bob = frame ? 4 : 2; p.hands = [{ f: -.6, s: .4, h: -.55 }, { f: -.5, s: .4, h: -.6 }]; p.flop = .5; }
       if (k === 'rise') {
-        p.air = true; p.squash = -.6; p.bob = -1; p.flop = 1; p.face = 'happy';
-        p.hands = [{ f: -.35, s: .75, h: .6 }, { f: .75, s: .3, h: .72 }];
-        p.feet = [{ f: -3.5, s: 0, h: 0, p: 1 }, { f: 2.6, s: 0, h: 4, p: .2 }];
+        const rise = (frame - 2) / 2;
+        p.air = true; p.squash = -.65 + rise * .5; p.bob = -1; p.flop = 1 - rise; p.face = 'happy';
+        p.hands = [{ f: -.45 + rise * .4, s: .75, h: -.22 + rise * .8 }, { f: .82, s: .32, h: .14 + rise * .5 }];
+        p.feet = [{ f: -4.5, s: 0, h: rise * 2, p: 1 }, { f: 4, s: 0, h: 2 + rise * 2, p: -.2 }];
       }
       if (k === 'peak') {
         p.air = true; p.flop = 0; p.face = 'happy'; p.hands = [{ f: .3, s: .85, h: .35 }, { f: -.2, s: .9, h: .15 }];
@@ -604,10 +665,56 @@
 
   const MOODS = ['angry', 'sneer', 'grumpy', 'sly', 'sad', 'scared'];
 
+  // At larger sizes there are enough pixels to draw the lids, pupils and reflections
+  // separately. All three share a single aperture so a glance never escapes the lid.
+  function largeEye(g, X, Y, style, side, width, radius, mood, look, skin, face) {
+    const dark = style === 'void', socket = style === 'socket', dot = style === 'dot';
+    const single = style === 'cyclops', sleepy = style === 'sleepy', stalk = style === 'stalk';
+    const wide = mood === 'shock' || mood === 'scared', narrow = mood === 'sneer' || mood === 'sly';
+    const white = cloth('white')[1], rim = mix32(white, cloth('white')[2]);
+    const tilt = dark ? .45 * side : 0, glintRadius = max(.72 / g.k, dark ? .63 : .42);
+    const reflected = mix32(ink, skin[2]);
+    const h = radius, w = width * h * (dot ? .72 : dark ? 1.04 : socket || single || stalk ? 1 : .88);
+    const cut = sleepy ? .04 + side * .1 : narrow ? -.23 : mood === 'grumpy' ? -.12 : mood === 'angry' ? -.38 : mood === 'sad' && socket ? -.42 : -1.1;
+    const slope = mood === 'angry' || mood === 'sneer' ? -.42 * side : mood === 'sad' ? .36 * side : 0;
+    const pupil = wide ? .32 : sleepy ? .27 : stalk ? .4 : .54;
+    const px = look * (1 - pupil) * .86, py = sleepy ? .33 : narrow ? .16 : .1;
+    const pupilColor = sleepy ? pack(rgb('#b3262e')) : ink;
+    // Allow the long diagonal of a slanted eye to extend past the circular aperture.
+    const extent = dark ? 1.25 : 1;
+    g.mark(ell(X, Y, w * extent, h * extent), (x, y) => {
+      const u = (x - X) / w, v = (y - Y) / h;
+      const r = u * u + v * v + 2 * tilt * u * v;
+      const lid = cut + slope * u + .12 * u * u;
+      if ((dark && r > .72) || (!dot && v < lid && !sleepy)) return 0;
+      if (socket) return mood !== 'blink' && (u - px) ** 2 + (v - max(.06, lid + .28)) ** 2 < .058 ? white : ink;
+      if (dot || dark) {
+        const glint = (x - X + w * .26) ** 2 + (y - Y - h * (dark && cut > -.5 ? .12 : -.35)) ** 2;
+        if (glint < glintRadius ** 2) return white;
+        if (g.k >= 2.5 && v > .32 && (u + .09) ** 2 + (v + .18) ** 2 > .83) return reflected;
+        return ink;
+      }
+      if (sleepy && v < lid) return skin[2];
+      if (!stalk && (v < lid + .14 || v < -.1 && r > .72)) return skin[3];
+      const dx = (u - px) / pupil, dy = (v - py) / (pupil * (sleepy ? 1.45 : 1.12));
+      if (dx * dx + dy * dy <= 1) {
+        if (!sleepy && g.k * pupil * w >= 3 && (dx + .29) ** 2 + (dy + .38) ** 2 < .11) return white;
+        return pupilColor;
+      }
+      return r > .72 && v > 0 ? rim : white;
+    }, face);
+  }
+
   // ------------------------------------------------------------------ drawing one character
 
   function paint(g, c, p) {
     const M = measure(c), { R, bone } = M;
+    // Switch to local geometry when tiny marks would first be enlarged.
+    const detailed = g.K > 1;
+    const spot = (x, y, w, h, color, mask) => {
+      if (detailed) g.mark(ell(x, y, w * .56, h * .56), color, mask);
+      else g.dot(x, y, w, h, color, mask);
+    };
     const skin = ramp(COLORS.skin[c.skin]), hair = ramp(COLORS.hair[c.hairColor] || c.hairColor);
     const fur = c.fur === 'shaggy', flesh = fur ? hair : skin, wild = c.kin === 'alien' || fur, md = (a, n) => ((a % n) + n) % n;
     const shag = s => !fur ? s : { ...s, box: [s.box[0] - 2, s.box[1] - 2, s.box[2] + 2, s.box[3] + 2],   // tufts round the edge
@@ -615,7 +722,8 @@
         return md(X, 3) === 0 && (s.hit(x, y - 1.2) || md(X + Y, 2) === 0 && s.hit(x, y - 2.2)) || md(Y, 3) === 0 && (s.hit(x - 1.3, y + .4) || s.hit(x + 1.3, y + .4)); } };
     const strand = [flesh[2], flesh[2], flesh[3], flesh[3]], tex = col => !fur ? col : (x, y) => {   // short strokes in the fur
       const v = typeof col === 'function' ? col(x, y) : col; if (v !== flesh) return v; const X = floor(x), Y = floor(y);
-      return md(X - Y * 2, 7) === 0 && md(Y, 3) !== 2 ? strand : flesh; };
+      if (md(X - Y * 2, 7) !== 0 || md(Y, 3) === 2) return flesh;
+      return !detailed || (x - X - .5 + (y - Y - .5) * .54) ** 2 + ((y - Y - .5) * .72) ** 2 < .115 ? strand : flesh; };
     const top = cloth(c.topColor), trim = cloth(c.trimColor), legs = cloth(c.legsColor), shoe = cloth(c.shoesColor), hatC = cloth(c.hatColor);
     const gold = cloth('yellow'), dark = cloth('black'), white = cloth('white'), shade = v => [v[1], v[2], v[2], v[3]];
     const sy = sin(p.yaw), cy = cos(p.yaw), snap = p.spinning ? v => v : round;
@@ -685,7 +793,7 @@
     };
     const leg = i => {
       const s = side(i), F = p.feet[i], hs = s * W * .46;
-      const near = 1 - .7 * abs(sy), hx = hipX + P(0, hs * near), fx = (p.spinning || F.kf != null ? hipX : 0) + P(F.f, (hs + s * F.s) * near);
+      const near = 1 - .82 * abs(sy) ** 2, hx = hipX + P(0, hs * near), fx = (p.spinning || F.kf != null ? hipX : 0) + P(F.f, (hs + s * F.s) * near);
       const fy = -(F.h + p.lift) - 1.9 - (F.p > 0 && !F.out ? sin(F.p) * 3 : 0), hy = hipY - 1;
       const bend = sqrt(max(0, (M.leg + .5) ** 2 - (fx - hx) ** 2 - (fy - hy) ** 2)) * .5;
       let kx = (hx + fx) / 2 + P(bend * .9, s * bend * .5), ky = (hy + fy) / 2;
@@ -697,15 +805,17 @@
       // foot
       let tx, ty;
       if (F.out) { tx = s * 1.6; ty = 1.6; }
-      else { const d = P(3, s * 1.1), q = F.p * Math.sign(d || 1); tx = d * cos(q); ty = d * sin(q); }
-      const none = c.shoes === 'none', r = none ? 1.3 : 1.9, fr = none ? flesh : shoe, oy = none ? .5 : 0;
+      else { const d = P(3.6, s * 1.4) + (F.rest ? s * .9 : 0), q = F.p * Math.sign(d || 1); tx = d * cos(q); ty = d * sin(q); }
+      const far = i === order[0] && abs(sy) > .5;
+      const none = c.shoes === 'none', r = none ? 1.3 : 1.9, fr = none ? flesh : far ? [shoe[2], shoe[2], shoe[3], ink] : shoe, oy = none ? .5 : 0;
       if (c.shoes === 'boots') {
-        const sx = lerp(fx, kx, .75), sY = lerp(fy, ky, .75);
-        g.fill(any(tube([[sx, sY], [fx, fy]], pad ? 1.9 : legR + .5), tube([[fx, fy], [fx + tx, fy + ty]], 2.1)), shoe);
+        const sx = lerp(fx, kx, .42), sY = lerp(fy, ky, .42);
+        g.fill(any(tube([[sx, sY], [fx, fy]], pad ? 1.9 : legR + .28), tube([[fx, fy], [fx + tx, fy + ty]], 2.1)), fr);
+        if (!far) spot(fx + tx * .88, fy + ty - .65, 2, 1, mix32(shoe[0], shoe[1]));
       } else if (c.shoes === 'curly') {
         const nx = fx + tx * 1.35, ny = fy + ty * 1.35;
         g.fill(any(tube([[fx, fy], [nx, ny]], 1.9, 1.5), tube([[nx, ny], [nx + tx * .5, ny - 1.6], [nx + tx * .3, ny - 3]], 1, .7)), shoe);
-        g.dot(nx + tx * .3, ny - 3.4, 2, 2, gold[1]);
+        spot(nx + tx * .3, ny - 3.4, 2, 2, gold[1]);
       } else g.fill(tube([[fx, fy + oy], [fx + tx, fy + oy + ty]], r, r), fr);
       if (pad) trouser();
     };
@@ -744,7 +854,7 @@
       g.fill(ell(hx, hy, hr, hr), mitt ? cloth(c.handsColor) : c.top === 'coat' ? dark : flesh);
     };
     const item = (x, y, H) => {
-      const up = H.h > -.3 ? 1 : 0, d = P(1, .5) >= 0 ? 1 : -1;
+      const up = H.reaching || H.h > -.3, d = P(1, .5) >= 0 ? 1 : -1;
       if (c.hand === 'wand') {
         const X = x + d * (up ? 2 : 4), Y = y - (up ? 7 : 5);
         g.fill(tube([[x, y], [X, Y]], .7), white);
@@ -812,13 +922,13 @@
         box: [min(chX, hipX) - bw * 2, topY, max(chX, hipX) + bw * 2, bot + 1],
         hit: (x, y) => y >= topY && y <= bot - jag * zig(x - cxAt(y), js) && abs(x - cxAt(y)) <= hwAt(y)
       };
-      const beltY = hipY - (style === 'dress' ? 2.5 : 1.6), q = (x, y) => x - cxAt(y) - sy * hwAt(y) * .62;
+      const beltY = hipY - (style === 'dress' ? 2.5 : 1.1), q = (x, y) => x - cxAt(y) - sy * hwAt(y) * .62;
       const f = (x, y) => {
         if (style === 'none') return y > hipY - 2 && !wild ? (c.legs === 'none' ? white : legs) : y > hipY - .6 && c.legs !== 'none' ? legs : flesh;
         if (c.legs !== 'none' && !flare && y > hipY - .6) return legs;
         if (style === 'coat') {
-          if (y > bot - 2) return trim;
-          if (abs(y - beltY) < 1) return dark;
+          if (y > bot - 2.3) return trim;
+          if (abs(y - beltY) < 1.55) return dark;
           return !behind && abs(q(x, y)) < 1 ? trim : top;
         }
         if (style === 'tunic') return abs(y - beltY) < 1 ? dark : y < topY + 1.2 + 2 * zig(x - cxAt(y), 2) ? trim : top;
@@ -836,18 +946,19 @@
         }
         return top;
       };
-      g.fill(style === 'none' ? shag(body) : body, tex(f), { line: style === 'none' ? flesh : top, depth: W > 5 ? 2 : 1, shine: W > 5 && !fur });
+      g.fill(style === 'none' ? shag(body) : body, tex(f), { line: style === 'none' ? flesh : top, depth: W > 5 && style !== 'coat' ? 2 : 1, shine: W > 5 && !fur });
       if (!behind && (style === 'coat' || style === 'tunic')) {
         const X = cxAt(beltY) + sy * hwAt(beltY) * .62;
         g.dot(X, beltY, style === 'coat' ? 4 : 2, style === 'coat' ? 4 : 2, gold[1]);
-        if (style === 'coat') g.dot(X, beltY, 2, 2, dark[1]);
+        if (style === 'coat') { g.dot(X, beltY, 2, 2, dark[1]); g.dot(X - 1.5, beltY - 1.5, 2, 1, gold[0]); }
       }
-      if (style === 'none') g.dot(fr, hipY - 4, 1, 1, flesh[2]);
+      if (style === 'none') spot(fr, hipY - 4, 1, 1, flesh[2]);
     }
 
     });
 
-    const raised = i => (p.hands[i].h > .1 || p.hold === i) && !p.spinning;
+    // The outstretched shuffle arm stays in front of the chin throughout its arc.
+    const raised = i => (p.hands[i].reaching || p.hands[i].h > .1 || p.hold === i) && !p.spinning;
     if (behind) onBack();
     if (frontal) { arms(0); arms(1); } else if (!raised(order[1])) arms(order[1]);
 
@@ -904,18 +1015,79 @@
     if (hs === 'braids') for (const i of [0, 1]) if (cos(side(i) * 1.75 + a) > .02) braid(i);
 
     // face
-    const eyeA = .46, ey = hy + .5 - (fur ? 1 : 0), ny = ey + (c.nose === 'small' ? 2.4 : 3), my = hy + R * (fur ? .5 : .68);
+    const eyeA = .46, ey = hy - (fur ? 1 : 0), ny = ey + (c.nose === 'small' ? 2.4 : 3), my = hy + R * (fur ? .5 : c.nose === 'small' && c.beard === 'none' ? .56 : .68);
+    const mad = p.face === 'mad', shut = p.face === 'blink' || p.face === 'squeeze', cyR = max(2.6, R * .36);
+    const arc = (x, y, w, bend, slope, thickness, color, mask) => {
+      const path = curve([x - w, y - slope], [x, y + 2 * bend], [x + w, y + slope], 6);
+      g.mark(tube(path, thickness), color, mask);
+    };
+    const largeEyes = () => {
+      const single = c.eyes === 'cyclops', dark = c.eyes === 'void';
+      const mood = mad ? 'angry' : shock ? 'shock' : feel, wide = shock || feel === 'scared';
+      const gaze = clamp(p.look, -1, 1);
+      const draw = s => {
+        const ang = s * eyeA;
+        if (!vis(ang)) return;
+        const near = !s || s * (sa >= 0 ? 1 : -1) < 0, third = !s && !single;
+        let style = c.eyes, r = 2.36;
+        if (single) r = cyR + (shock ? 1 : wide ? .5 : 0);
+        else if (dark) r = clamp(R * .29, 1.7, 3.3);
+        else if (bone) { style = 'socket'; r = wide ? 2.65 : 2.2; }
+        else if (third || (!wide && !['sneer', 'sly'].includes(feel) && ['dot', 'three'].includes(c.eyes))) {
+          style = 'dot'; r = p.face === 'oh' ? 1.92 : 1.58;
+        } else if (wide || c.eyes !== 'sleepy') { style = 'round'; r = shock ? 3.1 : 2.36; }
+        const width = .52 + .48 * min(1, cos(ang + a) / .88);
+        const X = on(ang, single ? .88 : .9) + s * (dark || bone || shock ? .5 * cos(a) : 0);
+        const Y = ey + .5 - (third ? R * .45 : shock && !single && !bone ? 1.32 : 0);
+        if (shut && !bone) {
+          const w = r * width * .77;
+          if (p.face === 'squeeze' && s)
+            g.mark(tube([[X + s * w, Y - .98], [X - s * w * .65, Y], [X + s * w, Y + .98]], .43), ink, face);
+          else arc(X, Y + .18, w, .48, 0, .44, ink, face);
+          return;
+        }
+        const expression = shut ? 'blink' : feel === 'sly' && !near ? '' : mood;
+        largeEye(g, X, Y, style, s, width, r, expression, gaze, skin, face);
+      };
+      if (single || c.eyes === 'three' && !shock) draw(0);
+      if (!single) { draw(-1); draw(1); }
+    };
+    const largeBrows = () => {
+      const mood = mad ? 'angry' : feel, plain = !mood || mood === 'happy', single = c.eyes === 'cyclops';
+      if (bone || shock || plain && (single || covered || hs === 'bald' && c.beard === 'none')) return;
+      const mask = fur || covered || mood === 'scared' || mood === 'sly' ? null : face;
+      for (const s of single ? [0] : [-1, 1]) {
+        if (!vis(s * eyeA)) continue;
+        const near = s * (sa >= 0 ? 1 : -1) < 0;
+        const [lift, bend, slope] = ({
+          angry: [2.25, .08, -1], sneer: [near ? 1.88 : 2.84, -.28, -.66], grumpy: [2.16, -.12, 0],
+          sly: near ? [1.93, -.1, 0] : [3.56, -.7, 0], sad: [2.86, -.2, .8], scared: [3.57, -.46, .63]
+        })[mood] || [p.face === 'oh' || p.face === 'happy' ? 3.2 : 2.48, -.4, 0];
+        const y = ey - lift - (c.eyes === 'three' ? .15 : 0) - (single ? cyR - 1.5 : c.eyes === 'void' ? R * .12 : 0);
+        const w = single ? cyR : 1.77 * (.55 + .45 * cos(s * eyeA + a));
+        arc(on(s * eyeA, single ? .88 : .9), y, w, single ? bend - slope : bend, s * slope,
+          plain ? .39 : mood === 'grumpy' ? .72 : .54, plain ? hair[2] : ink, mask);
+      }
+    };
     const nose = () => {
       if (bone || away || c.nose === 'none') return;
-      if (c.nose === 'slits') { const X = hx + sa * R * .9; g.dot(X - 1, ny + .5, 1, 1, skin[3], face); g.dot(X + 1, ny + .5, 1, 1, skin[3], face); return; }
+      if (c.nose === 'slits') {
+        for (const s of [-1, 1]) {
+          const x = hx + sa * R * .9 + s;
+          if (detailed) g.mark(ell(x, ny + .5, .43, .73), skin[3], face);
+          else g.dot(x, ny + .5, 1, 1, skin[3], face);
+        }
+        return;
+      }
       const col = c.nose === 'red' ? ramp(c.skin === 'peach' || c.skin === 'porcelain' ? '#ee6f5c' : '#d24b45') : ramp(COLORS.skin[c.skin]);
-      const r = c.nose === 'small' ? 1.25 : 1.95, X = hx + sa * R * (c.nose === 'small' ? .98 : 1.02), n = ell(snap(X), snap(ny), r, r * .95);
+      const r = c.nose === 'small' ? 1.25 : 1.95, cx = hx + sa * R * (c.nose === 'small' ? .98 : 1.02);
+      const X = detailed ? cx : snap(cx), Y = detailed ? ny : snap(ny), n = ell(X, Y, r, r * .95);
       g.fill(n, c.nose === 'small' ? [col[1], col[2], col[2], col[2]] : col, { line: c.nose === 'small' ? false : undefined, shine: false });
-      if (c.nose !== 'small') g.dot(snap(X) - .5, snap(ny) - .5, 1, 1, col[0]);
+      if (c.nose !== 'small') spot(X - .5, Y - .5, 1, 1, col[0]);
     };
-    const shut = p.face === 'blink' || p.face === 'squeeze', cyR = max(2.6, R * .36);
     const eyes = () => {
-      if (c.eyes === 'three' && vis(0) && !shock) { const X = on(0, .9), Y = ey - R * .45; if (shut) g.dot(X, Y + 1, 2, 1, ink, face); else { g.dot(X, Y + .5, 2, 3, ink, face); g.dot(X - .5, Y - .5, 1, 1, pack([112, 92, 130]), face); } }
+      if (detailed) return largeEyes();
+      if (c.eyes === 'three' && vis(0) && !shock) { const X = on(0, .9), Y = ey - R * .45; if (shut) g.dot(X, Y + 1, 2, 1, ink, face); else { g.dot(X, Y + .5, 2, 3, ink, face); g.dot(X - .5, Y - .5, 1, 1, white[1], face); } }
       if (c.eyes === 'cyclops') {                                            // one big eye in the middle
         if (!vis(0)) return; const X = on(0, .88), Y = ey + .5, k = shock ? cyR + 1 : feel === 'scared' ? cyR + .5 : cyR;
         if (shut) { g.dot(X, Y + .5, round(cyR * 2), 1, ink, face); return; }
@@ -952,6 +1124,13 @@
           if (p.face !== 'blink' && p.face !== 'squeeze') g.dot(X + lk + (shock ? s * .7 : 0), ey + .5, 1, 1, w, face);
           continue;
         }
+        if (shock && p.spinning) {
+          const x = X + s * .7 * abs(cos(a)), y = ey - 1;
+          const inner = ell(x, y, 2.22, 2.62);
+          g.mark(ell(x, y, 3.08, 3.54), (u, v) => inner.hit(u, v) ? w : skin[2]);
+          g.dot(x, y + .5, 2, 2, ink);
+          continue;
+        }
         if (shock) {
           g.stamp(X + s * .7 * abs(cos(a)), ey - 1, R > 6 ? ['.LLLL.', 'LwwwwL', 'LwwwwL', 'LwppwL', 'LwppwL', 'LwwwwL', '.LLLL.'] : ['.LLL.', 'LwwwL', 'LwwwL', 'LwpwL', 'LwwwL', '.LLL.'], { L: skin[2], w, p: ink });
           continue;
@@ -962,15 +1141,15 @@
           g.stamp(X, ey + .5, ['LLLL', 'wwww', 'wwww', 'LLLL'], { w, L: skin[2] }, face); g.dot(X + (lk || s * .01), ey + .5, 2, 2, e, face); continue;
         }
         if (p.face === 'squeeze') { g.stamp(X, ey + .5, s * cos(a) < 0 ? ['e..', '.ee', 'e..'] : ['..e', 'ee.', '..e'], { e }, face); continue; }
-        if (c.eyes === 'dot' || c.eyes === 'three') { g.dot(X, ey + .5, 2, 3, e, face); g.dot(X - .5, ey - .5, 1, 1, pack([112, 92, 130]), face); if (p.face === 'oh') g.dot(X, ey - 1.5, 2, 1, e, face); continue; }
+        if (c.eyes === 'dot' || c.eyes === 'three') { g.dot(X, ey + .5, 2, 3, e, face); g.dot(X - .5, ey - .5, 1, 1, white[1], face); if (p.face === 'oh') g.dot(X, ey - 1.5, 2, 1, e, face); continue; }
         const rows = c.eyes === 'round' || mad ? ['.LL.', 'wwww', 'wwww', 'wwww', '.ww.'] : i ? ['LLLL', 'LLLL', 'wwww', '.ww.'] : ['.LL.', 'LLLL', 'wwww', 'wwww', '.ww.'];
         g.stamp(X, ey + .5, rows, { w, L: c.eyes === 'round' || mad ? L : skin[2] }, face);
         if (c.eyes === 'round') g.dot(X + lk, ey + .5 + (lk ? 0 : .5), 2, 2, e, face);
         else g.dot(X + lk, ey + (i ? 1.5 : 1), 1, i ? 1 : 2, pack(rgb('#b3262e')), face);
       }
     };
-    const mad = p.face === 'mad';
     const brows = () => {
+      if (detailed) return largeBrows();
       if (c.eyes === 'cyclops') {
         if (!feel || feel === 'happy' || !vis(0)) return;
         const rows = { angry: ['e......e', '.ee..ee.', '...ee...'], sad: ['...ee...', '.ee..ee.', 'e......e'], grumpy: ['eeeeeeee'], sneer: sa >= 0 ? ['eeee....', '....eeee'] : ['....eeee', 'eeee....'], sly: ['.eeeeee.'], scared: ['..eeee..', '.e....e.'] }[feel];
@@ -991,29 +1170,118 @@
         return;
       }
       if (bone || (hs === 'bald' && c.beard === 'none')) return;
-      for (const i of [0, 1]) { const ang = side(i) * eyeA; if (vis(ang) && !shock && !covered) g.dot(on(ang), ey - 2.5 - (p.face === 'oh' || p.face === 'happy' ? 1 : 0), 3, 1, hair === white ? hair[2] : hair[2], face); }
+      for (const i of [0, 1]) { const ang = side(i) * eyeA; if (vis(ang) && !shock && !covered) g.dot(on(ang), ey - 2.5 - (p.face === 'oh' || p.face === 'happy' ? 1 : 0), 3, 1, hair[2], face); }
     };
-    if (!bone && !wild && c.skin !== 'zombie') for (const s of [-1, 1]) if (vis(s * .9)) g.dot(on(s * .86), ny + .5, 2, 1, pack(mix(rgb(COLORS.skin[c.skin]), [235, 70, 90], .38)), face);
+    if (!bone && !wild && c.skin !== 'zombie') for (const s of [-1, 1]) if (vis(s * .9)) {
+      const blush = pack(mix(rgb(COLORS.skin[c.skin]), [247, 68, 87], .49));
+      if (detailed) g.mark(ell(on(s * .77), ny + .04, 1.36, .77), blush, face);
+      else g.dot(on(s * .77), ny - .3, 2, 2, blush, face);
+    }
 
     const bxF = hx + sa * R * .6;
     if (!away && (c.beard === 'short' || c.beard === 'long')) {
-      const jaw = where(ell(hx, hy + .4, rx + .8, ry + 1), (x, y) => y > my - .6 - ((x - bxF) / R) ** 2 * 4.6 && (x - bxF) * sa > -R * (1.05 - abs(sa) * .2) * abs(sa) - (1 - abs(sa)) * 99);
-      const drop = c.beard === 'long' ? [tube([[hx + sa * R * .5, hy + R * .7], [hx + sa * (R * .5 + .6) + p.sway * .5, hy + R * 1.15 + 1.5 - p.flop * .8]], R * .74, R * .5)] : [];
-      g.fill(any(jaw, ...drop), hair, { depth: 2 });
+      const jaw = where(ell(hx, hy + .4, rx + .8, ry + 1), (x, y) => y > my + .35 - ((x - bxF) / R) ** 2 * 3.8 && (x - bxF) * sa > -R * (1.05 - abs(sa) * .2) * abs(sa) - (1 - abs(sa)) * 99);
+      const drop = c.beard === 'long' ? [tube([[hx + sa * R * .5, hy + R * .99], [hx + sa * (R * .5 + .6) + p.sway * .7, hy + R * 1.18 + .7 - p.flop * .8]], R * .62, R * .44)] : [];
+      // Overlapping tufts give a long beard a scalloped silhouette.
+      if (drop.length) for (const side of [-1, 1])
+        drop.push(ell(hx + sa * R * .45 + side * R * .48, hy + R * .98, R * .3, R * .36));
+      g.fill(any(jaw, ...drop), hair, { depth: 2, shine: hair !== white });
     }
     // mouth
     const mx = hx + sa * R * .72;
-    if (away) { /* no mouth to see */ } else if (bone) {
-      g.dot(hx + sa * R * .9, hy + R * .42, 2, 1, ink, face);
+    // Teeth are rooted on the same curve as the lip. The short side of a
+    // three-quarter smile recedes with the cheek as the head turns.
+    const largeMouth = () => {
+      const turn = sa >= 0 ? 1 : -1, width = 1 - .32 * abs(sa);
+      const happy = feel === 'happy' || !feel && p.face === 'happy';
+      const frown = feel === 'grumpy' || feel === 'sad', snarl = feel === 'sneer';
+      const grit = mad || feel === 'angry' || snarl;
+      const red = pack(rgb('#cd435a')), enamel = white[1], shadow = mix32(white[2], enamel);
+      if (bone) {
+        const X = hx + sa * R * .45, Y = hy + R * .74, w = R * .44 * width;
+        const nx = hx + sa * R * .9, ny = hy + R * .37;
+        for (const s of [-1, 1])
+          g.mark(tube([[nx + s * .54, ny + .65], [nx + s * .18, ny - .1]], .48, .3), ink, face);
+        const gap = openJaw ? (shock ? 3.4 : 1.7) : happy ? 1.1 : 0;
+        const bite = u => Y + (happy ? .7 - 1.38 * u * u : frown || grit ? .8 * u * u : .43 - .44 * u * u);
+        g.mark(ell(X, Y + gap / 2, w * 1.08, 3 + gap), (x, y) => {
+          const u = (x - X) / w, v = y - bite(u), split = abs(u * 2 - round(u * 2));
+          if (abs(u) > 1 || v < -1 || v > gap + 1.15) return 0;
+          const notch = split < max(.09, 1.08 / (w * g.k)) && abs(u) < .82;
+          if (notch && v > -.6 && v < gap + .78) return v > 0 && v < gap ? ink : skin[3];
+          if (v > -.28 && v < gap + .3) {
+            if (gap && v < min(.6, gap * .46) - .24 * (split - .5) ** 2) return enamel;
+            return ink;
+          }
+          return abs(u) < .94 && abs(v - gap / 2) < gap / 2 + .95 - .46 * (split * 2 - 1) ** 2 ? enamel : 0;
+        });
+        return;
+      }
+      const beardy = c.beard === 'long' || c.beard === 'short', mask = beardy ? null : face;
+      const X = hx + sa * R * (dome ? .52 : .65);
+      const bigNose = c.nose === 'big' || c.nose === 'red';
+      const Y = beardy ? min(ny + 5.5, hy + R * (c.beard === 'long' ? 1.09 : .91))
+        : min(my + .32, hy + R * (bigNose ? .69 : .6));
+      const w = min(3.2, R * .37) * width, smallO = p.face === 'oh';
+      const fangs = c.mouth === 'fangs', tusks = c.mouth === 'tusks';
+      const tooth = (x, y, s, tusk, scale = 1) => {
+        const length = (tusk ? -3.25 : 2.18) * scale, size = scale * (tusk ? 1 : .68) * (1 - .26 * max(0, s * sa));
+        const path = curve([x, y], [x + s * .36, y + length * .57], [x + s * (tusk ? .18 : -.2), y + length], 6);
+        const edge = max(.26, .94 / g.k);
+        g.mark(tube(path, size + edge, edge + .07), ink);
+        g.mark(tube(path, size, .07), (u, v) => u - x > size * .38 || (v - y) / length < -.04 ? shadow : enamel);
+      };
+      const bend = frown || (grit && !snarl) ? .94 : happy || snarl ? -.68 : -.98;
+      const lip = u => Y + bend * (u * u - .5) + (snarl ? turn * .91 * u : feel === 'sly' ? turn * .56 * u : 0);
+      if (shock || smallO) {
+        const r = shock ? 1.99 : 1.15;
+        g.mark(ell(X, Y + .38, r * .92 * width, r), (x, y) =>
+          shock && (x - X) ** 2 + (y - Y - 2.25) ** 2 < 1.48 ? red : ink, mask);
+      } else if (grit || happy) {
+        const h = grit ? 1.35 : 1.48;
+        g.mark(ell(X, Y, w * 1.32, 3), (x, y) => {
+          const u = (x - X) / w, v = (y - lip(u)) / h, r = u * u + v * v;
+          if (r > 1) return 0;
+          if (grit && u * u * 1.54 + v * v * 3.65 < 1) return v < -.23 || u > .57 ? shadow : enamel;
+          if (!grit && u * u * 2.2 + (v - 1.15) ** 2 * 1.8 < 1) return red;
+          return ink;
+        }, mask);
+      } else if (feel === 'scared') {
+        const wave = Array.from({ length: 5 }, (_, i) => [X + w * (i / 2 - 1), Y + (i % 2 ? .4 : -.4)]);
+        g.mark(tube(wave, .43), ink, mask);
+      } else if (!feel && c.skin === 'zombie') {
+        arc(X, Y, w * .68, -.37, -.48, .48, skin[3], mask);
+        if (!fangs && !tusks) tooth(X - w * .36, Y + .2, -1, false, .7);
+      } else if (c.beard !== 'moustache' || feel) {
+        const reach = beardy && !feel ? 1.43 * width : w * .83;
+        arc(X, Y + bend * .5, reach, -bend, feel === 'sly' ? turn * .56 : 0, .43, beardy && !feel ? hair[3] : ink, mask);
+      }
+      if (fangs || tusks) for (const s of [-1, 1]) {
+        const u = s * (tusks ? .98 : smallO ? .36 : .58);
+        const y = tusks ? Y + .94 : shock || smallO || feel === 'scared' ? Y : lip(u) + (grit ? .31 : 0);
+        tooth(X + w * u, y, s, tusks);
+      }
+    };
+    if (away) { /* no mouth to see */ }
+    else if (detailed) largeMouth();
+    else if (bone) {
+      if (p.spinning) g.mark(ell(hx + sa * R * .9, hy + R * .42, 1.16, .65), ink, face);
+      else g.dot(hx + sa * R * .9, hy + R * .42, 2, 1, ink, face);
       const tx = hx + sa * R * .45, tY = hy + R * .74;
       if (openJaw) g.fill(ell(tx, tY + (shock ? 1.8 : 1), R * .42, shock ? 2 : 1), [ink, ink, ink, ink], { flat: true, line: false });
       else for (let k = -1; k <= 1; k++) g.dot(round(tx) + k * 2 + .5, tY + 1.5, 1, 2, skin[3]);
-      if (shock) g.dot(tx, tY + .2, 4, 1, skin[1]);
+      if (shock && p.spinning) g.mark(ell(tx, tY + .2, 2.2, .66), skin[1]);
+      else if (shock) g.dot(tx, tY + .2, 4, 1, skin[1]);
       if (feel === 'happy') g.stamp(tx, tY + .5, ['e.....e', 'ewewewe', '.eeeee.'], { e: ink, w: white[1] }, face);   // a full grin
       if (feel === 'angry' || feel === 'grumpy' || feel === 'sad') { g.dot(tx - 3, tY + 2.5, 1, 1, ink, face); g.dot(tx + 3, tY + 2.5, 1, 1, ink, face); }
     } else {
       const beardy = c.beard === 'long' || c.beard === 'short', mY = my + (beardy ? 1 : 0);
-      if (shock) g.stamp(mx, mY + 1.2, ['.ee.', 'eeee', 'erre', '.ee.'], { e: ink, r: pack(rgb('#c9414e')) });
+      // A stamp stays upright on screen. Draw the open mouth in head coordinates
+      // so the tongue stays on the chin side through every angle of a fall.
+      if (p.spinning && shock) {
+        const y = mY + (beardy ? 1.25 : .48), tongue = ell(mx, y + .67, 1.1, .63), red = pack(rgb('#c9414e'));
+        g.mark(ell(mx, y, 1.88, 2.09), (u, v) => tongue.hit(u, v) ? red : ink);
+      } else if (shock) g.stamp(mx, mY + 1.2, ['.ee.', 'eeee', 'erre', '.ee.'], { e: ink, r: pack(rgb('#c9414e')) });
       else if (p.face === 'oh') g.stamp(mx, mY + .5, ['ee', 'ee'], { e: ink });
       else if (feel) {
         const flip = rows => sa >= 0 ? rows : rows.map(v => [...v].reverse().join('')), small = R < 5.6, red = pack(rgb('#c9414e'));
@@ -1023,25 +1291,41 @@
         if (feel === 'sneer' && !beardy) { const o = sa >= 0 ? -1 : 1; g.dot(mx + o * 4, mY - 2.5, 1, 2, skin[2], face); }   // the fold beside the nose
       }
       else if (mad) g.stamp(mx, mY + .5, ['eeeee', 'ewwwe', '.eee.'], { e: ink, w: white[1] }, beardy ? null : face);
-      else if (p.face === 'happy') g.stamp(mx, mY + .5, ['eeee', '.rr.'], { e: ink, r: pack(rgb('#c9414e')) }, beardy ? null : face);
+      else if (p.face === 'happy') g.stamp(mx, mY + (beardy ? 2.5 : .5), ['eeee', '.rr.'], { e: ink, r: pack(rgb('#c9414e')) }, beardy ? null : face);
       else if (c.skin === 'zombie') g.stamp(mx, mY + .5, ['.eee', 'ew..'], { e: skin[3], w: white[1] }, face);
-      else if (c.beard !== 'moustache') g.stamp(mx, mY + .5, beardy ? ['ee'] : ['e..e', '.ee.'], { e: beardy ? hair[3] : skin[3] }, beardy ? null : face);
+      else if (c.beard !== 'moustache') g.stamp(mx, mY + .5, beardy ? ['ee'] : ['e...e', '.eee.'], { e: beardy ? hair[3] : ink }, beardy ? null : face);
     }
-    if (!away && !bone && c.mouth !== 'plain') {
+    if (!detailed && !away && !bone && c.mouth !== 'plain') {
       const beardy = c.beard === 'long' || c.beard === 'short', Y = my + (beardy ? 1 : 0), X = mx;
-      if (c.mouth === 'fangs') for (const k of [-1, 1]) g.stamp(X + k * 1.5 + (k > 0 ? 0 : -.0), Y + 2.4, ['w', 'w'], { w: white[1] });
-      if (c.mouth === 'tusks') for (const k of [-1, 1]) g.stamp(X + k * 3, Y + .6, ['.e.', 'ewe', 'ewe', 'eee'], { w: white[1], e: ink });
+      for (const side of [-1, 1]) {
+        if (c.mouth === 'fangs') {
+          const x = X + side * 1.5;
+          if (p.spinning) g.mark(ell(x, Y + 2.2, .63, 1.17), white[1]);
+          else g.stamp(x, Y + 2.4, ['w', 'w'], { w: white[1] });
+        } else if (c.mouth === 'tusks') {
+          const x = X + side * 3;
+          if (p.spinning) {
+            g.mark(ell(x, Y + .6, 1.54, 2.1), ink);
+            g.mark(ell(x, Y + .6, .81, 1.27), white[1]);
+          } else g.stamp(x, Y + .6, ['.e.', 'ewe', 'ewe', 'eee'], { w: white[1], e: ink });
+        }
+      }
     }
     if (c.beard !== 'none' && !away) {
-      const mX = hx + sa * R * .86, Y = ny + 2.2, sp = 2.1 * (1 - abs(sa) * .3);
-      g.fill(any(tube([[mX, Y], [mX - sp - 1.6, Y + .7]], 1.25, .9), tube([[mX, Y], [mX + sp + 1.6, Y + .7]], 1.25, .9)), hair, { line: hair });
+      const mX = hx + sa * R * .86, Y = ny + 1.6, sp = 2.7 * (1 - abs(sa) * .3);
+      for (const side of [-1, 1]) {
+        const curl = curve([mX, Y], [mX + side * sp, Y + 1.6], [mX + side * (sp + 2), Y + .2], 5);
+        g.fill(tube(curl, 1.4, .8), hair, { line: shade(hair), flat:true });
+      }
     }
+    if (!detailed && !away && c.beard === 'long' && p.face === 'calm' && !feel && !mad && !shock && p.face !== 'oh')
+      g.stamp(mx, ny + 5.5, ['e..e','.ee.'], {e:hair[3]});
     if (mad || feel) { eyes(); if (!(feel && covered)) brows(); } else { brows(); eyes(); }
     nose();
 
     // --- scarf, over the chin; its loose end trails behind
     if (c.neck === 'scarf') {
-      const wool = cloth(c.neckColor), w = min(R * .8, bw + .4), Y = hy + R + .4, sX = hx - sa * .6, blow = p.sway * .9 - sy * (p.air ? 2.5 : 1), fl = max(0, -p.flop) * 3;
+      const wool = cloth(c.neckColor), w = min(R * .88, bw + .7), Y = hy + R + 1, sX = hx - sa * .6, blow = p.sway * .9 - sy * (p.air ? 2.5 : 1), fl = max(0, -p.flop) * 3;
       const end = behind ? 0 : sy * w * .35 - (sy >= 0 ? 1 : -1) * w * .45;
       const tail = tube([[sX + end, Y], [sX + end + blow * .5, Y + 2 - fl * .5], [sX + end + blow, Y + 4.2 - fl]], 1.1, 1.2);
       g.fill(tail, (x, y) => tail.u(x, y) > .86 ? shade(wool) : wool, { line: wool });
@@ -1050,7 +1334,7 @@
 
     // --- hat
     if (c.hat !== 'none') {
-      const L = p.hatLift, y0 = round(hy - R * .56) - L, lean = clamp(sa * 1.5 + .55, -1, 1), flop = p.flop;
+      const L = p.hatLift, y0 = round(hy - R * .74) - L, lean = p.drape ?? clamp(sa * 1.5 + .18, -1, 1), flop = p.flop;
       const cone = (b, e, r1, pw) => {                                       // a tapering, bending hat
         const q = curve([hx, y0 + 1], b, e, 10), A = [], B = [];
         q.forEach((v, k) => {
@@ -1062,10 +1346,10 @@
       };
       const band = (r, col, w = R + .1) => g.fill(tube([[hx - w, y0 + .4], [hx - w * .4, y0 + .9], [hx + w * .4, y0 + .9], [hx + w, y0 + .4]], r), col);
       if (c.hat === 'santa') {
-        const tip = [hx - lean * (R + 3.4), y0 - R * .42 + flop * 2.2];
-        g.fill(cone([hx - lean * 1, y0 - R * 2.3], tip, 1.2, .9), hatC, { depth: 2, shine: true });
+        const tip = [hx - lean * (R + 3.8), y0 - R * .22 + flop * 2.2];
+        g.fill(cone([hx - lean * 1, y0 - R * 1.98], tip, 1.2, .9), hatC, { depth: 2, shine: true });
         band(1.7, white);
-        g.fill(ell(tip[0], tip[1] + 1, 2.3, 2.3), white);
+        g.fill(ell(tip[0], tip[1] + 1, 2.9, 2.9), white);
       }
       if (c.hat === 'elf') {
         const tip = [hx - lean * 6.5, y0 - R * 1.5 - 2 + flop * 1.8];
@@ -1097,7 +1381,7 @@
       if (c.hat === 'crown') {
         const w = R * .72, b = round(hy - R * .72) - L;
         g.fill(where(poly([[hx - w, b + 1], [hx - w - 1, b - 5], [hx + w + 1, b - 5], [hx + w, b + 1]]), (x, y) => y > b - 4.6 + 3 * zig(x - hx + w / 1.5 , w / 1.5)), hatC);
-        const X = hx + sa * w * .8; g.dot(X, b - .5, 2, 2, cloth(c.hatColor === 'red' ? 'teal' : 'red')[1]);
+        const X = hx + sa * w * .8; spot(X, b - .5, 2, 2, cloth(c.hatColor === 'red' ? 'teal' : 'red')[1]);
       }
     }
     if (c.antennae !== 'none') {
@@ -1108,7 +1392,15 @@
         const tip = [X + o * (2 + R * .18) + sw, top - 5.5 - R * .25 - up], b = [X, top + 1.5], mid = [X + o * .4, top - 2.6 - up * .4];
         g.fill(tube(curve(b, mid, tip, 5), c.antennae === 'stalks' ? .85 : .6), flesh, { line: false });
         if (c.antennae === 'bobbles') g.fill(ell(tip[0], tip[1], 1.8, 1.8), tipC, { shine: true });
-        else { g.fill(ell(tip[0], tip[1], 2.2, 2.2), [white[0], white[1], white[1], cloth('grey')[1]]); if (!shut) g.dot(tip[0] + (sa >= 0 ? .6 : -.6) + round(p.look) * .5, tip[1] + .3, 1, 1, ink); else g.dot(tip[0], tip[1] + .3, 3, 1, ink); }
+        else {
+          const [x, y] = tip;
+          g.fill(ell(x, y, 2.2, 2.2), [white[0], white[1], white[1], cloth('grey')[1]]);
+          if (detailed) {
+            if (shut) arc(x, y, 1.5, .45, 0, .4, ink);
+            else largeEye(g, x, y, 'stalk', s, 1, 2.2, '', clamp(sa + p.look * .45, -1, 1), skin);
+          } else if (shut) g.dot(x, y + .3, 3, 1, ink);
+          else g.dot(x + (sa >= 0 ? .6 : -.6) + round(p.look) * .5, y + .3, 1, 1, ink);
+        }
       }
     }
     if (feel && covered) brows();                                            // over the edge of the hat, or nobody would see them
@@ -1188,7 +1480,7 @@
       ctx.putImageData(new ImageData(anim ? renderPixels(c, anim, i, dir) : renderThing(c, i), anim ? N : CELL, anim ? N : CELL), x + (anim ? 0 : o), y + (anim ? 0 : o));
       frames[id] = { frame: { x, y, w: N, h: N }, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w: N, h: N }, sourceSize: { w: N, h: N }, pivot: pt, anchor: pt };
     });
-    return { canvas, atlas: { frames, animations, meta: { app: 'PixelFolk', version: '1.11', image: 'character.png', format: 'RGBA8888', size: { w: canvas.width, h: canvas.height }, scale: '1', anims, speeds: v, jump: JUMP, character: c } } };
+    return { canvas, atlas: { frames, animations, meta: { app: 'PixelFolk', version: '1.12', image: 'character.png', format: 'RGBA8888', size: { w: canvas.width, h: canvas.height }, scale: '1', anims, speeds: v, jump: JUMP, character: c } } };
   }
 
   /** A live character. Feed it your physics; it picks and times the animation. */
@@ -1246,7 +1538,7 @@
           this.released = true;
           const m = measure(this.config), low = this.crouched;
           const kind = this.holding || this.config.throws; this.holding = null;
-          const shot = { kind, config: { ...this.config, throws: kind }, dir: this.dir, x: this.dir * (m.arm * .9 + (low ? 6 : 1)), y: low ? -this.crouchHeight * .55 : -(m.leg + m.torso + m.arm * .4),
+          const shot = { kind, config: { ...this.config, throws: kind }, dir: this.dir, x: this.dir * (m.arm * .9 + (low ? 6 : 1)) * this.config.giant, y: low ? -this.crouchHeight * .55 : -(m.leg + m.torso + m.arm * .4) * this.config.giant,
             vx: this.dir * 185 + vx * .7, vy: (low ? -50 : -95) + min(0, vy) * .4 };
           if (this.onThrow) this.onThrow(shot);
         }
@@ -1262,7 +1554,7 @@
         this.anim = this.sinking ? 'jump' : 'crouch'; this.frame = this.sinking ? 0 : floor(t * 6) % 16;
       } else if (this.state === 'idle') { this.anim = 'idle'; this.frame = floor(t * (this.agitated ? 16 : 8)) % 32; }
       else if (this.state === 'fall') { this.anim = 'fall'; this.frame = floor(t * 16) % 16; }
-      else { const f = JUMP[this.state]; this.anim = 'jump'; this.frame = this.state === 'land' ? (this.landing > .08 ? 8 : 9) : f[floor(t * 12) % f.length]; }
+      else { const f = JUMP[this.state]; this.anim = 'jump'; this.frame = this.state === 'land' ? (this.landing > .08 ? 8 : 9) : f[this.state === 'rise' ? min(f.length - 1, floor(t * 12)) : floor(t * 12) % f.length]; }
     }
     /** The 96 x 96 canvas for this moment. */
     render() {
@@ -1383,11 +1675,16 @@
     return { z, segs, L, pairs, knee, mid: mid * z + shift, shift, hb, width: round((x1 - x0) * .85), height: round(hb + top) };
   }
   function critterSpeeds(config) {
-    const c = normalizeCritter(config), walk = round(lerp(9, 72, c.pace) * lerp(.8, 1.15, c.size - .6)), run = round(max(walk * 1.3, lerp(45, 165, c.rush)));
-    return { crawl: walk, walk, run, fly: round(max(34, walk)) };
+    const c = normalizeCritter(config), distance = critterStride(c);
+    const walk = perSecond(distance, lerp(7, 20, c.pace)), run = perSecond(distance, lerp(21, 29, c.rush));
+    return { crawl: walk, walk, run, fly: round(lerp(34, 90, c.rush)) };
   }
-  const critterStep = M => M.pairs > 4 || M.L < 5 ? 6 * M.z : M.L * .5 + 4;
-  const critterCadence = (c, speed) => clamp(8 * abs(speed) / (critterStep(measureCritter(c)) * 1.9), 3, 24);
+  function critterStride(c) {
+    const { L, z } = measureCritter(c);
+    const reach = c.plan === 'spider' ? L * .14 + 1.4 : (L * .2 + 1.2) * sin(.95);
+    return c.plan === 'caterpillar' ? 10 * z : 2 * reach / .55;
+  }
+  const critterCadence = (c, speed) => frameRate(critterStride(c), speed);
 
   const CANIMS = {
     idle: { frames: 16, fps: 7, loop: true },
@@ -1404,9 +1701,9 @@
     const p = { yaw: .95 * dir, headYaw: .6 * dir, look: dir, bob: 0, squash: 0, legs: 'stand', u, wing: null, twitch: w * .4, face: 'calm', angle: 0, flipped: false, wave: 0, sway: 0, t: frame };
     if (anim === 'idle') {
       p.headYaw = track([[0, .6], [4, .6], [5, -.5], [8, -.5], [10, .9], [14, .9], [16, .6]], frame) * dir; p.look = clamp(p.headYaw * 1.6, -1, 1);
-      p.bob = w > .2 ? -1 : 0; p.twitch = sin(u * TAU * 3) * .5; if (frame === 4 || frame === 13) p.face = 'blink'; p.wave = .25;
+      p.bob = w > .2 ? -1 : 0; p.twitch = sin(u * TAU * 2) * .36 + .14 * w; if (frame === 4 || frame === 13) p.face = 'blink'; p.wave = .25;
     }
-    if (anim === 'walk') { p.legs = 'walk'; p.bob = -abs(sin(u * TAU)) * 1.1; p.twitch = sin(u * TAU * 2) * .5; p.wave = 1; }
+    if (anim === 'walk') { p.legs = 'walk'; p.bob = -abs(w) * 1.15; p.headYaw += w * .09 * dir; p.twitch = sin(u * TAU * 2) * .5; p.wave = 1; }
     if (anim === 'jump') {
       const k = ['crouch', 'crouch', 'rise', 'rise', 'peak', 'drop', 'land', 'land'][frame];
       if (k === 'crouch') { p.squash = frame ? 1 : .5; p.twitch = -.6; }
@@ -1415,7 +1712,7 @@
       if (k === 'drop') { p.legs = 'air'; p.squash = -.4; p.twitch = 1; p.face = 'oh'; p.wing = 1; }
       if (k === 'land') { p.squash = frame === 6 ? 1 : .4; p.twitch = .8; p.face = frame === 6 ? 'squeeze' : 'calm'; }
     }
-    if (anim === 'fly') { p.legs = 'air'; p.bob = round(w * 1.2); p.wing = c.wings === 'flutter' ? .5 + .5 * cos(u * TAU * 2) : frame % 2; p.twitch = -.5 + w * .3; p.wave = .4; }
+    if (anim === 'fly') { p.legs = 'air'; p.bob = w * 1.5; p.wing = .5 + .5 * cos(u * TAU * (c.wings === 'flutter' ? 1 : 2)); p.twitch = -.5 + w * .3; p.wave = .4; }
     if (anim === 'hang') { p.yaw = .18 * dir; p.headYaw = w * .7; p.look = round(w * 1.4); p.legs = 'hang'; p.sway = w; p.wave = .5; if (frame === 6) p.face = 'blink'; }
     if (anim === 'flip') { p.flipped = true; p.legs = 'kick'; p.angle = sin(u * TAU * 2) * .13; p.face = 'shock'; p.twitch = sin(u * TAU * 4); p.headYaw = .3 * dir; p.wave = .6; if (c.wings === 'flutter') p.wing = .3 + w * .1; }
     return p;
@@ -1479,7 +1776,7 @@
     const wing = near => {
       const o = near ? 0 : D * 3 * z * as, sd = (near ? -order[0] : order[0]) * cy * 5 * z, X = bx + o + P(0, 0);
       if (c.wings === 'buzz') {
-        const pale = ramp('#cdeff3'), w = near ? pale : dim(pale), back = fold ? 11 : p.wing > .5 ? 5 : 10, up = fold ? (near ? 1.5 : 3) : p.wing > .5 ? 11 : 3;
+        const pale = ramp('#cdeff3'), w = near ? pale : dim(pale), back = fold ? 11 : lerp(10, 5, p.wing), up = fold ? (near ? 1.5 : 3) : lerp(2, 11, p.wing);
         g.fill(tube([[X, by + 1], [X - sy * back * z + sd * (fold ? .5 : 1.4), by - up * z]], 1.2 * z, (fold ? 2.8 : 3.9) * z), w, { shine: true });
       } else {
         const q = fold ? .82 + p.twitch * .2 : lerp(-.25, 1, p.wing), w = near ? acc : dim(acc), cx1 = X - sy * 3 * z + sd * 1.7, cy1 = by - 8.5 * q * z, cx2 = X - sy * 8 * z + sd * 1.3, cy2 = by - 1.5 * q * z + 1;
@@ -1586,7 +1883,7 @@
       ctx.putImageData(new ImageData(critterPixels(c, anim, i, dir, CX, CGROUND), CCELL, CCELL), x, y);
       frames[id] = { frame: { x, y, w: CCELL, h: CCELL }, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w: CCELL, h: CCELL }, sourceSize: { w: CCELL, h: CCELL }, pivot: pt, anchor: pt };
     });
-    return { canvas, atlas: { frames, animations, meta: { app: 'PixelFolk', version: '1.11', image: 'character.png', format: 'RGBA8888', size: { w: canvas.width, h: canvas.height }, scale: '1', anims, speeds: v, jump: CJUMP, character: c } } };
+    return { canvas, atlas: { frames, animations, meta: { app: 'PixelFolk', version: '1.12', image: 'character.png', format: 'RGBA8888', size: { w: canvas.width, h: canvas.height }, scale: '1', anims, speeds: v, jump: CJUMP, character: c } } };
   }
 
   /** A live critter. Works like Actor, and can also fly, dangle, lie on its back and walk on walls and ceilings. */
@@ -1655,7 +1952,7 @@
   // ================================================================== animals
   // One four-legged body plan: barrel, neck, head with a snout, ears, horns, a tail. The proportions make the species.
 
-  const FUR = { grey: '#8d8796', dark: '#564c60', brown: '#a5693a', sand: '#d9a86c', ginger: '#e07b35', cream: '#f3e3c3', white: '#fbf6ee', black: '#3b3346', pink: '#f2a3a8', blue: '#7f95c4' };
+  const FUR = { grey: '#8d8796', dark: '#564c60', brown: '#a5693a', sand: '#d9a86c', ginger: '#e07b35', cream: '#f3e3c3', white: '#fffaf0', black: '#3b3346', pink: '#f2a3a8', blue: '#7f95c4' };
   const AOPTIONS = {
     color: Object.keys(FUR), accent: Object.keys(FUR), pattern: ['plain', 'belly', 'patches', 'stripes', 'spots', 'socks', 'saddle', 'flecks', 'dapple', 'stockings'],
     ears: ['round', 'pointed', 'floppy', 'long', 'leaf', 'tufted'], tail: ['thin', 'bushy', 'stub', 'curl', 'up', 'none', 'brush', 'bob', 'flag'], horns: ['none', 'antlers', 'horns', 'stubs', 'shovels'],
@@ -1698,8 +1995,20 @@
     const hb = L + rr * .62, rise = lerp(-.1, 1.12, c.neck);                   // neck angle, from level to nearly upright
     return { z, len, rr, rc: rr * (c.arch > .5 ? .78 : .94), L, neck, R, sn, hb, rise, width: round(len + rr * 1.6), height: round(max(hb + rr, hb + sin(rise) * neck + R * 1.6)) };
   }
-  function animalSpeeds(config) { const c = normalizeAnimal(config), walk = round(lerp(12, 64, c.pace)), run = round(max(walk * 1.4, lerp(55, 170, c.rush))); return { crawl: walk, walk, run, fly: run }; }
-  const animalCadence = (c, speed, run) => { const M = measureAnimal(c); return clamp(8 * abs(speed) / ((M.L * .62 + M.len * .22 + 3) * (run ? 5.2 : 2.9)), 3, 24); };
+  function animalSpeeds(config) {
+    const c = normalizeAnimal(config);
+    const walk = min(64, perSecond(animalDistance(c, false), lerp(7, 18, c.pace)));
+    const run = min(170, perSecond(animalDistance(c, true), lerp(13, 24, c.rush)));
+    return { crawl: walk, walk, run, fly: run };
+  }
+  function animalStride(M, run) {
+    return run ? { reach: M.L * .67 + 3.2 * M.z, stance: .32 } : { reach: M.L * .39 + 1.6, stance: .6 };
+  }
+  function animalDistance(c, run) {
+    const { reach, stance } = animalStride(measureAnimal(c), run);
+    return 2 * reach * sin(1.12) / stance;
+  }
+  const animalCadence = (c, speed, run) => frameRate(animalDistance(c, run), speed);
 
   const AANIMS = {
     idle: { frames: 48, fps: 8, loop: true }, walk: { frames: 8, fps: 10, loop: true }, run: { frames: 8, fps: 16, loop: true }, jump: { frames: 8, fps: 12, loop: false },
@@ -1714,14 +2023,28 @@
     if (anim === 'idle') {
       p.bob = sin(u * TAU * 4) > .3 ? .6 : 0;
       p.dip = graze ? track([[0, 0], [14, 0], [17, 1], [26, 1], [29, 0], [48, 0]], f) : track([[0, 0], [14, 0], [16, .6], [24, .6], [26, 0], [48, 0]], f);
-      p.sniff = f > 15 && f < 26 ? f % 2 : 0; p.ear = [5, 6, 31, 32, 34].includes(f) ? 1 : 0; p.tail = (f > 8 && f < 13) || f > 40 ? (f % 2 ? 1 : -1) : sin(u * TAU * 2) * .4;
-      p.headYaw = (f > 34 && f < 44 ? .2 : .92) * dir; if ([3, 22, 38].includes(f)) p.face = 'blink';
+      p.sniff = f > 15 && f < 26 ? f % 2 : 0; p.ear = [5, 6, 31, 32, 34].includes(f) ? 1 : 0; p.tail = sin(u * TAU * 2) * .46 + (f > 8 && f < 16 || f > 40 ? sin(f * PI / 4) * .72 : 0);
+      p.headYaw = track([[0,.92], [33,.92], [36,.2], [42,.2], [45,.92], [48,.92]], f) * dir; if ([3, 22, 38].includes(f)) p.face = 'blink';
       if (graze && f > 29 && f < 35) p.paw = [1, 2, 1, 2, 1][f - 30] || 0;
     }
-    const step = (A, lift, phase, stance) => p.legs.forEach((g, i) => { const q = (u + phase[i]) % 1; if (q < stance) g.f = lerp(A, -A, q / stance); else { const v = (q - stance) / (1 - stance); g.f = -cos(v * PI) * A; g.h = sin(v * PI) * lift; } });
-    if (anim === 'walk') { step(M.L * .34 + 1.4, M.L * .2 + 1.2, [0, .5, .25, .75], .6); p.bob = abs(sin(u * TAU)) * .7; p.tail = w * .7; p.dip = .06 + .05 * cos(u * TAU * 2); }
+    const step = (lift, phase) => {
+      const { reach, stance } = animalStride(M, anim === 'run');
+      p.legs.forEach((g, i) => {
+        const q = (u + phase[i]) % 1;
+        if (q < stance) g.f = lerp(reach, -reach, q / stance);
+        else {
+          const v = (q - stance) / (1 - stance);
+          g.f = -cos(v * PI) * reach;
+          g.h = sin(v * PI) * lift * (1 + .28 * cos(v * PI));
+        }
+      });
+    };
+    if (anim === 'walk') { step(M.L * .23 + 1.2, [0, .5, .25, .75]); p.bob = cos(u * TAU * 2) * .5; p.pitch = w * .045; p.tail = w * .7; p.dip = .06 + .05 * cos(u * TAU * 2); }
     if (anim === 'run') {                                                      // a gallop: gather, push, stretch
-      step(M.L * .62 + 2.6 * M.z, M.L * .3 + 1.8, [0, .12, .5, .62], .42); p.pitch = cos(u * TAU) * .16; p.bob = -max(0, sin(u * TAU)) * (2 + M.L * .12); p.tail = -w * .9; p.ear = .8; p.air = sin(u * TAU) > .35; p.dip = .12;
+      step(M.L * .32 + 1.7, [0, .1, .5, .6]);
+      p.pitch = cos(u * TAU) * .14;
+      p.bob = -max(0, w) * (1.8 + M.L * .14); p.tail = -w * .9;
+      p.ear = .7 + w * .25; p.air = f === 3 || f === 7; p.dip = .1 + .07 * w;
     }
     if (anim === 'jump') {
       const k = ['crouch', 'crouch', 'rise', 'rise', 'peak', 'drop', 'land', 'land'][f], S = M.L * .5 + 2.5 * M.z;
@@ -1834,12 +2157,17 @@
     if (c.face === 'beard') g.fill(poly([[sx - sa * sn - 1.4, hy + drop + R * .3], [sx - sa * 1 + 1, hy + drop + R * .35], [sx - sa * sn * .6, hy + drop + R * .3 + 5.4 * z]]), white);
     const N = cloth(c.nose === 'red' ? 'red' : c.nose === 'pink' ? 'pink' : 'black'), ny = hy + drop - R * .1 - p.sniff * .8;
     if (pigsty) { g.fill(ell(sx + sa * R * .3, ny + .4, R * .34, R * .46), N); g.dot(sx + sa * R * .34, ny + .5, 2, 1, N[3]); } else g.fill(ell(sx + sa * R * .28, ny, c.nose === 'red' ? 1.9 * max(1, z) : 1.35 * max(.9, z), c.nose === 'red' ? 1.8 * max(1, z) : 1.25 * max(.9, z)), N, { shine: c.nose === 'red' });
+    const darkFace = darkColour(FUR[c.color] || c.color);
     for (const s of [-1, 1]) {
       const t = s * .62; if (cos(t + a) < .12) continue; const X = on(t, .82) + sa * R * .3, ey = hy - R * .14;
-      if (p.face === 'blink') g.dot(X, ey + .5, 2, 1, ink, face);
+      if (darkFace && p.face !== 'blink' && !shock && c.eyes !== 'round') g.dot(X, ey, 3, 3, main[0], face);
+      if (p.face === 'blink') g.dot(X, ey + .5, 2, 1, darkFace ? main[0] : ink, face);
       else if (shock || c.eyes === 'round') { g.stamp(X, ey, R > 4.2 ? ['.ww.', 'wwww', 'wwww', '.ww.'] : ['www', 'www', 'www'], { w: white[1] }); g.dot(X + (shock ? 0 : D * .5), ey + .3, shock ? 1 : 2, shock ? 1 : 2, ink); }
       else if (c.eyes === 'beady') { g.dot(X, ey, 2, 2, mad ? cloth('red')[1] : ink); g.dot(X - .5, ey - .5, 1, 1, mad ? cloth('yellow')[0] : white[1]); }
-      else g.dot(X, ey, R > 3.6 ? 2 : 1, 2, ink);
+      else {
+        g.dot(X, ey, R > 3.6 ? 2 : 1, 2, ink);
+        if (darkFace && R > 3.6) g.dot(X - .5, ey - .5, 1, 1, white[1]);
+      }
       if (mad) g.dot(X, ey - 1.6, 3, 1, ink);
     }
     for (const s of sides) if (cos(s * .95 + a) >= .25) { if (c.horns !== 'none' && s === sides[1]) horn(s); ear(s); }
@@ -1876,7 +2204,7 @@
       const x = n % columns * N, y = floor(n / columns) * N; ctx.putImageData(new ImageData(animalPixels(c, anim, i, dir, N / 2, N * .75, 0, null, N), N, N), x, y);
       frames[id] = { frame: { x, y, w: N, h: N }, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w: N, h: N }, sourceSize: { w: N, h: N }, pivot: pt, anchor: pt };
     });
-    return { canvas, atlas: { frames, animations, meta: { app: 'PixelFolk', version: '1.11', image: 'character.png', format: 'RGBA8888', size: { w: canvas.width, h: canvas.height }, scale: '1', anims, speeds: v, jump: CJUMP, character: c } } };
+    return { canvas, atlas: { frames, animations, meta: { app: 'PixelFolk', version: '1.12', image: 'character.png', format: 'RGBA8888', size: { w: canvas.width, h: canvas.height }, scale: '1', anims, speeds: v, jump: CJUMP, character: c } } };
   }
   /** A live animal. Works like Actor and Critter; sit() makes it stand up and sniff, flip() knocks it onto its back. */
   class Animal {
@@ -1946,8 +2274,18 @@
     const hb = L + rr * .72 + sin(st) * len * .3;
     return { z, rr, len, L, neck, R, bk, span, st, hb, width: round(len + rr * 1.5), height: round(hb + sin(st) * len * .5 + rr * .5 + neck + R * 1.7) };
   }
-  function birdSpeeds(config) { const c = normalizeBird(config), walk = round(lerp(12, 58, c.pace)), run = round(max(walk * 1.5, lerp(40, 110, c.rush))); return { crawl: walk, walk, run, fly: round(lerp(70, 165, c.rush)) }; }
-  const birdCadence = (c, speed) => { const M = measureBird(c); return clamp(8 * abs(speed) / ((M.L * .9 + M.rr * .5 + 3) * (c.gait === 'hop' ? 2.6 : 2.1)), 4, 20); };
+  function birdSpeeds(config) {
+    const c = normalizeBird(config), distance = birdStride(c);
+    const walk = perSecond(distance, lerp(7, 16, c.pace)), run = perSecond(distance, lerp(17, 24, c.rush));
+    return { crawl: walk, walk, run, fly: round(lerp(70, 165, c.rush)) };
+  }
+  const flapRate = c => BANIMS.fly.fps * clamp(1.45 - measureBird(c).span / 45, .8, 1.5);
+  const birdReach = M => M.L * .48 + 1.6;
+  function birdStride(c) {
+    const M = measureBird(c);
+    return c.gait === 'hop' ? (M.L * .9 + M.rr * .5 + 3) * 2.6 : 2 * birdReach(M) * sin(1.12) / .58;
+  }
+  const birdCadence = (c, speed) => frameRate(birdStride(c), speed);
 
   const BANIMS = {
     idle: { frames: 48, fps: 8, loop: true }, walk: { frames: 8, fps: 10, loop: true }, jump: { frames: 8, fps: 12, loop: false },
@@ -1967,11 +2305,13 @@
     }
     if (anim === 'walk') {
       if (c.gait === 'hop') { const k = [0, 0, 1, 1.7, 1.7, 1, 0, 0][f]; p.bob = k ? -k * (1.2 + M.L * .22) : f === 0 || f === 7 ? .9 : .4; p.legs = [0, 1].map(i => ({ f: k ? -1.4 * z : .6 * z, h: k ? k * (1.2 + M.L * .22) - .4 : 0 })); p.tail = k ? -.6 : .8; p.pitch = k ? .08 : -.06; }
-      else { const A = M.L * .42 + 1.3; p.legs = [0, .5].map(o => { const q = (u + o) % 1; return q < .58 ? { f: lerp(A, -A, q / .58), h: 0 } : { f: -cos((q - .58) / .42 * PI) * A, h: sin((q - .58) / .42 * PI) * (M.L * .3 + 1) }; }); p.bob = abs(w) * .7; p.push = [1, .5, -.2, -.6, 1, .5, -.2, -.6][f]; p.tail = w * .4; if (bat) p.shrug = abs(w) * 2; }
+      else { const A = birdReach(M); p.legs = [0, .5].map(o => { const q = (u + o) % 1; return q < .58 ? { f: lerp(A, -A, q / .58), h: 0 } : { f: -cos((q - .58) / .42 * PI) * A, h: sin((q - .58) / .42 * PI) * (M.L * .3 + 1) }; }); p.bob = abs(w) * .7; p.push = [1, .5, -.2, -.6, 1, .5, -.2, -.6][f]; p.tail = w * .4; if (bat) p.shrug = abs(w) * 2; }
     }
     if (anim === 'fly' || anim === 'glide') { p.yaw = (bat ? .42 : .92) * dir; p.headYaw = (bat ? .5 : .95) * dir; }
-    if (anim === 'fly') { p.air = true; p.wing = flap(f); p.bob = -p.wing.a * -1.3; p.tail = -.2; p.spread = .4; p.ear = .5; }
-    if (anim === 'glide') { p.air = true; p.wing = { a: .2 + w * .07, b: .3 + w * .1, s: .05 }; p.bob = w * .8; p.spread = 1; }
+    if (anim === 'fly') { p.air = true; p.wing = flap(f); // The body and tail follow the downstroke with a delay.
+      p.bob = cos((u - .1) * TAU) * 1.7 * z;
+      p.pitch = .06 * w; p.tail = -.2 + .38 * w; p.spread = .4 + .2 * w; p.ear = .5; }
+    if (anim === 'glide') { p.air = true; p.wing = { a: .2 + w * .07, b: .3 + w * .1, s: .05 }; p.bob = w * .8; p.pitch = .05 * cos(u * TAU); p.tail = -.2 * w; p.spread = 1; }
     if (anim === 'dive') { p.air = true; p.pitch = -.95; p.wing = { a: .75, b: .35 + (f % 2) * .08, s: 1.5, k: .72 }; p.bob = f % 2 * .5; p.ear = 1; }
     if (anim === 'jump') {
       const k = ['crouch', 'crouch', 'rise', 'rise', 'peak', 'drop', 'land', 'land'][f];
@@ -2041,7 +2381,7 @@
       if (K > 13) for (const t of [.3, .5]) { const A = [lerp(root[0], tip[0], t), lerp(root[1], tip[1], t)], B = [lerp(in_[0], out[0], t), lerp(in_[1], out[1], t)]; g.fill(tube([[lerp(A[0], B[0], .55), lerp(A[1], B[1], .55)], [lerp(A[0], B[0], .92), lerp(A[1], B[1], .92)]], .5), deep(cw), { flat: true, line: false }); }
     };
     if (W) feather(false, W);
-    if (!p.air || p.flipped) { leg(1); leg(0); } else { leg(1); leg(0); }
+    leg(1); leg(0);
 
     // body and neck
     const body = any(tube([rump, chest], r0, rr), tube([chest, [hx - sa * R * .2, hy + R * .15]], rr * .74, max(2, R * .72)));
@@ -2099,7 +2439,8 @@
     if (c.top === 'tufts') for (const s of sides) { const X = on(s * .7, .75), o = X >= hx ? 1 : -1; g.fill(poly([[X - 1.5 * z, hy - R * .55], [X + o * 1.8 * z - D * p.ear, hy - R * 1.6], [X + 1.5 * z, hy - R * .5]]), cos(s * .7 + a) < .2 ? dim(head) : head); }
 
     // eyes
-    const dark = c.beak !== 'snout' && ['black', 'dark'].includes(c.pattern === 'hood' ? c.wingColor : c.pattern === 'head' ? c.accent : c.color);
+    const headColour = c.pattern === 'hood' ? c.wingColor : c.pattern === 'head' ? c.accent : c.color;
+    const dark = c.beak !== 'snout' && darkColour(FEATHER[headColour] || headColour);
     for (const s of [-1, 1]) {
       const t = s * .74; if (cos(t + a) < .1) continue; const X = on(t, .74) + sa * R * .1, ey = hy - R * .14, big = R > 3.9;
       if (p.face === 'blink') g.dot(X, ey + .5, big ? 3 : 2, 1, dark ? head[0] : ink, face);
@@ -2124,14 +2465,14 @@
     for (const anim of birdAnims(c)) for (const [side, dir] of [['right', 1], ['left', -1]]) {
       const A = BANIMS[anim], key = anim + '-' + side; animations[key] = [];
       for (let i = 0; i < A.frames; i++) { const id = `${key}-${String(i).padStart(2, '0')}`; list.push([id, anim, i, dir]); animations[key].push(id); }
-      anims.push({ key, frameRate: anim === 'walk' ? round(birdCadence(c, v.walk) * 10) / 10 : A.fps, repeat: A.loop ? -1 : 0, frames: animations[key] });
+      anims.push({ key, frameRate: anim === 'walk' ? round(birdCadence(c, v.walk) * 10) / 10 : anim === 'fly' ? flapRate(c) : A.fps, repeat: A.loop ? -1 : 0, frames: animations[key] });
     }
     const rows = Math.ceil(list.length / columns), canvas = makeCanvas(columns * N, rows * N), ctx = canvas.getContext('2d'), frames = {};
     list.forEach(([id, anim, i, dir], n) => {
       const x = n % columns * N, y = floor(n / columns) * N, fy = anim === 'hang' ? BHANG : 72, pt = { x: .5, y: fy / N }; ctx.putImageData(new ImageData(birdPixels(c, anim, i, dir, N / 2, fy), N, N), x, y);
       frames[id] = { frame: { x, y, w: N, h: N }, rotated: false, trimmed: false, spriteSourceSize: { x: 0, y: 0, w: N, h: N }, sourceSize: { w: N, h: N }, pivot: pt, anchor: pt };
     });
-    return { canvas, atlas: { frames, animations, meta: { app: 'PixelFolk', version: '1.11', image: 'character.png', format: 'RGBA8888', size: { w: canvas.width, h: canvas.height }, scale: '1', anims, speeds: v, jump: CJUMP, character: c } } };
+    return { canvas, atlas: { frames, animations, meta: { app: 'PixelFolk', version: '1.12', image: 'character.png', format: 'RGBA8888', size: { w: canvas.width, h: canvas.height }, scale: '1', anims, speeds: v, jump: CJUMP, character: c } } };
   }
   /** A live bird or bat. Works like Critter: pass grounded and flying; low makes it peck, or dive in the air; hanging is for bats. */
   class Bird {
@@ -2148,7 +2489,7 @@
       else { if (sky.includes(was)) this.landing = .16; this.landing = max(0, this.landing - dt); this.state = abs(vx) > 3 ? 'walk' : this.landing ? 'land' : this.calling ? 'call' : this.low ? 'peck' : 'idle'; }
       if (this.state !== was) this.time = 0; const t = this.time, A = BANIMS[this.state];
       if (this.state === 'walk') { this.phase = (this.phase + birdCadence(this.config, vx) * dt) % 8; this.anim = 'walk'; this.frame = floor(this.phase); }
-      else if (A) { this.anim = this.state; this.frame = floor(t * A.fps * (this.state === 'fly' ? clamp(1.45 - measureBird(this.config).span / 45, .8, 1.5) : 1)) % A.frames; } else { this.anim = 'jump'; this.frame = this.landing > .08 ? 6 : 7; }
+      else if (A) { this.anim = this.state; this.frame = floor(t * (this.state === 'fly' ? flapRate(this.config) : A.fps)) % A.frames; } else { this.anim = 'jump'; this.frame = this.landing > .08 ? 6 : 7; }
     }
     render() {
       if (!this.anim) this.update(0); const spin = abs(this.turn) < .99 && !['flip', 'hang'].includes(this.state), mood = this.agitated && !['flip', 'hang'].includes(this.state) ? 'mad' : '', key = [this.anim, this.frame, this.dir, spin ? round(this.turn * 4) : '', mood].join();
@@ -2168,7 +2509,7 @@
   const create = (config, opts) => config && config.kin === 'animal' ? new Animal(config, opts) : config && config.kin === 'bird' ? new Bird(config, opts) : config && config.plan ? new Critter(config, opts) : new Actor(config, opts);
 
   return { CELL, GROUND, COLORS, MOODS: OPTIONS.mood, OPTIONS, RANGE, ANIMS, JUMP, presets, random, randomKid, aliens, randomAlien, normalize, measure: c => measure(normalize(c)), frameOf: c => frameOf(normalize(c)), speeds, cadence: (c, anim, speed) => cadence(normalize(c), anim, speed), renderPixels, renderFrame, renderThing, anchor, bake: (c, o) => c && c.kin === 'animal' ? bakeAnimal(c, o) : c && c.kin === 'bird' ? bakeBird(c, o) : c && c.plan ? bakeCritter(c, o) : bake(c, o), Actor, Thing,
-    birds, randomBird, normalizeBird, birdPixels, birdHead: c => { birdPixels(c, 'idle', 0, 1, CELL / 2, 72); return { x: shared.head[0] - CELL / 2, y: shared.head[1] - 72 }; }, measureBird: c => measureBird(normalizeBird(c)), birdSpeeds, birdCadence: (c, v) => birdCadence(normalizeBird(c), v), Bird, BIRD: { OPTIONS: BOPTIONS, RANGE: BRANGE, ANIMS: BANIMS, FUR: FEATHER, HANG: BHANG },
+    birds, randomBird, normalizeBird, birdPixels, birdHead: c => { birdPixels(c, 'idle', 0, 1, CELL / 2, 72); return { x: shared.head[0] - CELL / 2, y: shared.head[1] - 72 }; }, measureBird: c => measureBird(normalizeBird(c)), birdSpeeds, flapRate: c => flapRate(normalizeBird(c)), birdCadence: (c, v) => birdCadence(normalizeBird(c), v), Bird, BIRD: { OPTIONS: BOPTIONS, RANGE: BRANGE, ANIMS: BANIMS, FUR: FEATHER, HANG: BHANG },
     animals, randomAnimal, normalizeAnimal, animalPixels, animalCell, animalHead: c => { animalPixels(c, 'idle', 0, 1, CELL / 2, 72); return { x: shared.head[0] - CELL / 2, y: shared.head[1] - 72 }; }, measureAnimal: c => measureAnimal(normalizeAnimal(c)), animalSpeeds, animalCadence: (c, v, run) => animalCadence(normalizeAnimal(c), v, run), Animal, ANIMAL: { OPTIONS: AOPTIONS, RANGE: ARANGE, ANIMS: AANIMS, FUR },
     sketch, rng, critters, randomCritter, normalizeCritter, renderCritter, critterPixels, measureCritter: c => measureCritter(normalizeCritter(c)), critterSpeeds, critterCadence: (c, v) => critterCadence(normalizeCritter(c), v), Critter, create, CRITTER: { CELL: CCELL, GROUND: CGROUND, OPTIONS: COPTIONS, RANGE: CRANGE, ANIMS: CANIMS } };
 });
