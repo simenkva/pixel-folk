@@ -8,7 +8,8 @@ const GOLD = path.join(__dirname, 'golden.json'), update = process.argv.includes
 
 // One entry per character and animation. A random character is included per kind, so the dice stay the same too.
 const kinds = {
-  people: { cast: { ...P.presets, ...P.aliens, kid: P.randomKid('golden'), random: P.random('golden'), alien: P.randomAlien('golden'), 'krag x2.5': { ...P.aliens.krag, giant: 2.5 } },
+  people: { cast: { ...P.presets, ...P.aliens, 'small skull': { ...P.presets.skeleton, head: 0 },
+    kid: P.randomKid('golden'), random: P.random('golden'), alien: P.randomAlien('golden'), 'krag x2.5': { ...P.aliens.krag, giant: 2.5 } },
     anims: P.ANIMS, draw: (c, a, f, d) => P.renderPixels(c, a, f, d) },
   critters: { cast: { ...P.critters, random: P.randomCritter('golden') }, anims: P.CRITTER.ANIMS, draw: (c, a, f, d) => P.critterPixels(c, a, f, d, 48, 72) },
   animals: { cast: { ...P.animals, random: P.randomAnimal('golden') }, anims: P.ANIMAL.ANIMS,

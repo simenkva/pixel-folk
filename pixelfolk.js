@@ -880,7 +880,19 @@
     const a = p.headYaw, sa = sin(a), away = cos(a) < -.2, HR = R, rx = R, ry = R * .96;
     const on = (ang, k = .9) => hx + sin(ang + a) * HR * k, vis = ang => cos(ang + a) > .08;
     const dome = (c.brain || 0) > .25;                                      // a big brain: a wide crown and a narrow chin
-    const skull = dome ? any(ell(hx, hy - R * .06, rx, ry * .94), ell(hx + sa * R * .18, hy + R * .38, rx * (.78 - c.brain * .14), ry * .62)) : ell(hx, hy, rx, ry), big = ell(hx, hy - .2, rx + .9, ry + .9);
+    const big = ell(hx, hy - .2, rx + .9, ry + .9);
+    const shock = p.face === 'shock', jawDrop = shock ? 3 : p.face === 'oh' ? 1.5 : 0;
+    const jawX = hx + sa * R * .45, biteY = hy + R * .66, nasalX = hx + sa * R * .68;
+    let skull;
+    if (bone) {
+      // A short cranium leaves room for the cheekbones and teeth. Shade and mask
+      // the whole skull together so the chin stays visible when the jaw drops.
+      const w = R * (.58 - .1 * abs(sa)), chin = hy + R * 1.06 + jawDrop;
+      const jaw = poly([[jawX - w, hy + R * .24], [jawX + w, hy + R * .24],
+        [jawX + w * .91, chin - R * .19], [jawX + w * .56, chin],
+        [jawX - w * .56, chin], [jawX - w * .91, chin - R * .19]]);
+      skull = any(ell(hx, hy - R * .2, R, R * .76), ell(hx + sa * R * .1, hy + R * .17, R * .91, R * .36), jaw);
+    } else skull = dome ? any(ell(hx, hy - R * .06, rx, ry * .94), ell(hx + sa * R * .18, hy + R * .38, rx * (.78 - c.brain * .14), ry * .62)) : ell(hx, hy, rx, ry);
     const covered = !['none', 'crown', 'halo'].includes(c.hat), hs = covered && ['spiky', 'curly', 'bun'].includes(c.hair) ? 'short' : c.hair;
     const back = hx - sa * R * .5;
     if (hs === 'long') {
@@ -986,12 +998,7 @@
 
     // the expression someone always wears; being startled, furious or caught in the act of blinking goes before it
     const feel = ['shock', 'mad', 'oh'].includes(p.face) ? '' : MOODS.includes(p.face) ? p.face : c.mood === 'calm' ? '' : c.mood;
-    const shock = p.face === 'shock', openJaw = bone && (shock || p.face === 'oh');
-    if (bone) {
-      const jx = hx + sa * R * .34, jy = hy + R * .82 + (shock ? 3 : openJaw ? 1.5 : 0), jw = round(R * .56);
-      g.fill(poly([[jx - jw, jy - 2.6], [jx + jw, jy - 2.6], [jx + jw, jy + 1.4], [jx + jw - 1, jy + 2], [jx - jw + 1, jy + 2], [jx - jw, jy + 1.4]]), skin, { flat: true });
-    }
-    g.fill(shag(skull), tex(flesh), { depth: bone ? 2 : 1, shine: !covered && hs === 'bald' && !fur });
+    g.fill(shag(skull), tex(flesh), { depth: 1, shine: !covered && hs === 'bald' && !fur });
     if (fur && !away) g.fill(where(ell(hx + sa * R * .32, hy + R * .3, R * .86 * (1 - abs(sa) * .2), R * .7), (x, y) => skull.hit(x, y) && y > hy - R * .32 + zig(x - hx, 1.5) * 1.8), skin, { depth: 1 });   // under a ragged fringe
     const face = g.m.slice();                                                // keeps marks on the head
 
@@ -1015,7 +1022,9 @@
     if (hs === 'braids') for (const i of [0, 1]) if (cos(side(i) * 1.75 + a) > .02) braid(i);
 
     // face
-    const eyeA = .46, ey = hy - (fur ? 1 : 0), ny = ey + (c.nose === 'small' ? 2.4 : 3), my = hy + R * (fur ? .5 : c.nose === 'small' && c.beard === 'none' ? .56 : .68);
+    // The skull has room for detailed sockets and teeth before other marks scale up.
+    const detailedFace = detailed || (bone && g.k >= 1.4);
+    const eyeA = .46, ey = hy - (bone ? 2.1 : fur ? 1 : 0), ny = ey + (c.nose === 'small' ? 2.4 : 3), my = hy + R * (fur ? .5 : c.nose === 'small' && c.beard === 'none' ? .56 : .68);
     const mad = p.face === 'mad', shut = p.face === 'blink' || p.face === 'squeeze', cyR = max(2.6, R * .36);
     const arc = (x, y, w, bend, slope, thickness, color, mask) => {
       const path = curve([x - w, y - slope], [x, y + 2 * bend], [x + w, y + slope], 6);
@@ -1037,7 +1046,7 @@
           style = 'dot'; r = p.face === 'oh' ? 1.92 : 1.58;
         } else if (wide || c.eyes !== 'sleepy') { style = 'round'; r = shock ? 3.1 : 2.36; }
         const width = .52 + .48 * min(1, cos(ang + a) / .88);
-        const X = on(ang, single ? .88 : .9) + s * (dark || bone || shock ? .5 * cos(a) : 0);
+        const X = on(ang, single ? .88 : bone ? .8 : .9) + s * (dark || bone || shock ? .5 * cos(a) : 0);
         const Y = ey + .5 - (third ? R * .45 : shock && !single && !bone ? 1.32 : 0);
         if (shut && !bone) {
           const w = r * width * .77;
@@ -1086,7 +1095,7 @@
       if (c.nose !== 'small') spot(X - .5, Y - .5, 1, 1, col[0]);
     };
     const eyes = () => {
-      if (detailed) return largeEyes();
+      if (detailedFace) return largeEyes();
       if (c.eyes === 'three' && vis(0) && !shock) { const X = on(0, .9), Y = ey - R * .45; if (shut) g.dot(X, Y + 1, 2, 1, ink, face); else { g.dot(X, Y + .5, 2, 3, ink, face); g.dot(X - .5, Y - .5, 1, 1, white[1], face); } }
       if (c.eyes === 'cyclops') {                                            // one big eye in the middle
         if (!vis(0)) return; const X = on(0, .88), Y = ey + .5, k = shock ? cyR + 1 : feel === 'scared' ? cyR + .5 : cyR;
@@ -1111,17 +1120,25 @@
           if (!drop || sz) g.dot(X + s * .5 - s * (sz * .5 + .5), ey - .5 + drop * .8, 1, 1, w, face);
           continue;
         }
-        if (bone && feel && feel !== 'happy') {
-          const turn = v => s > 0 ? v : v.map(q => [...q].reverse().join('')), near = i === (sa >= 0 ? 0 : 1), low = ['.eee.'], full = ['eeeee', 'eeeee', ...low];
-          const angry = turn(['....e', '..eee', ...full]), flat = ['.....', '.....', ...full], wide = ['.eee.', 'eeeee', ...full];
-          g.stamp(X + s * .7, ey + .5, { angry, sneer: near ? flat : angry, grumpy: flat, sly: near ? flat : wide, sad: turn(['e....', 'eee..', ...full]), scared: wide }[feel], { e }, face);
-          if (p.face !== 'blink' && p.face !== 'squeeze') g.dot(X + lk + s * .7, ey + (feel === 'scared' || feel === 'sly' && !near ? .5 : 1.5), 1, 1, w, face);
-          continue;
-        }
         if (bone) {
-          const big = shock ? ['.eee.', 'eeeee', 'eeeee', 'eeeee', '.eee.'] : ['.ee.', 'eeee', 'eeee', '.ee.'];
-          g.stamp(X + (shock ? s * .7 : 0), ey + .5, big, { e }, shock ? null : face);
-          if (p.face !== 'blink' && p.face !== 'squeeze') g.dot(X + lk + (shock ? s * .7 : 0), ey + .5, 1, 1, w, face);
+          // Narrow the far socket on a turn so there is still bone between the eyes.
+          const small = R < 7.4, wide = shock || feel === 'scared';
+          const near = i === (sa >= 0 ? 0 : 1), turned = abs(sa) > .4;
+          const size = small || (turned && !near) ? 3 : wide ? 5 : 4;
+          const full = 'e'.repeat(size), end = '.' + 'e'.repeat(size - 2) + '.';
+          const spread = max(small ? 2 : 2.5, R * .41 * cos(a));
+          const reach = R - spread - (small || turned ? 1.5 : size / 2) - 1;
+          const x = hx + clamp(sa * R * .53, -reach, reach) + s * spread;
+          const flat = feel === 'grumpy' || near && (feel === 'sly' || feel === 'sneer');
+          const slant = feel === 'angry' || feel === 'sad' || feel === 'sneer' && !near;
+          const rows = [end, full, full, end];
+          if (flat) rows[0] = '.'.repeat(size);
+          else if (slant) {
+            const tilt = '..' + full.slice(2);
+            rows[0] = (s > 0) !== (feel === 'sad') ? tilt : [...tilt].reverse().join('');
+          } else if (wide) rows.splice(2, 0, full);
+          g.stamp(x, ey + .5, rows, { e }, face);
+          if (!shut) g.dot(x + (size === 3 ? 0 : lk * .5), ey + (flat ? 1.5 : .5), 1, 1, w, face);
           continue;
         }
         if (shock && p.spinning) {
@@ -1198,11 +1215,11 @@
       const grit = mad || feel === 'angry' || snarl;
       const red = pack(rgb('#cd435a')), enamel = white[1], shadow = mix32(white[2], enamel);
       if (bone) {
-        const X = hx + sa * R * .45, Y = hy + R * .74, w = R * .44 * width;
-        const nx = hx + sa * R * .9, ny = hy + R * .37;
+        const X = jawX, Y = biteY, w = R * .47 * width;
+        const nx = nasalX, ny = hy + R * .26;
         for (const s of [-1, 1])
           g.mark(tube([[nx + s * .54, ny + .65], [nx + s * .18, ny - .1]], .48, .3), ink, face);
-        const gap = openJaw ? (shock ? 3.4 : 1.7) : happy ? 1.1 : 0;
+        const gap = jawDrop || (happy ? 1.1 : 0);
         const bite = u => Y + (happy ? .7 - 1.38 * u * u : frown || grit ? .8 * u * u : .43 - .44 * u * u);
         g.mark(ell(X, Y + gap / 2, w * 1.08, 3 + gap), (x, y) => {
           const u = (x - X) / w, v = y - bite(u), split = abs(u * 2 - round(u * 2));
@@ -1263,17 +1280,22 @@
       }
     };
     if (away) { /* no mouth to see */ }
-    else if (detailed) largeMouth();
+    else if (detailedFace) largeMouth();
     else if (bone) {
-      if (p.spinning) g.mark(ell(hx + sa * R * .9, hy + R * .42, 1.16, .65), ink, face);
-      else g.dot(hx + sa * R * .9, hy + R * .42, 2, 1, ink, face);
-      const tx = hx + sa * R * .45, tY = hy + R * .74;
-      if (openJaw) g.fill(ell(tx, tY + (shock ? 1.8 : 1), R * .42, shock ? 2 : 1), [ink, ink, ink, ink], { flat: true, line: false });
-      else for (let k = -1; k <= 1; k++) g.dot(round(tx) + k * 2 + .5, tY + 1.5, 1, 2, skin[3]);
-      if (shock && p.spinning) g.mark(ell(tx, tY + .2, 2.2, .66), skin[1]);
-      else if (shock) g.dot(tx, tY + .2, 4, 1, skin[1]);
-      if (feel === 'happy') g.stamp(tx, tY + .5, ['e.....e', 'ewewewe', '.eeeee.'], { e: ink, w: white[1] }, face);   // a full grin
-      if (feel === 'angry' || feel === 'grumpy' || feel === 'sad') { g.dot(tx - 3, tY + 2.5, 1, 1, ink, face); g.dot(tx + 3, tY + 2.5, 1, 1, ink, face); }
+      const ny = hy + R * .3;
+      if (p.spinning) g.mark(ell(nasalX, ny, 1.16, .65), ink, face);
+      else if (R < 7.4) g.dot(nasalX, ny, 2, 1, ink, face);
+      else g.stamp(nasalX, ny, ['.e.', 'eee'], { e: ink }, face);
+      if (jawDrop) {
+        g.mark(ell(jawX, biteY + jawDrop / 2, R * .39, jawDrop / 2 + .4), ink, face);
+      } else {
+        const narrow = R < 7.8, teeth = narrow ? 'wewew' : 'wewewew';
+        const corners = narrow ? 'e...e' : 'e.....e';
+        const line = 's'.repeat(teeth.length);
+        const rows = feel === 'happy' ? [corners, teeth, line]
+          : ['angry', 'grumpy', 'sad'].includes(feel) ? [line, teeth, corners] : narrow ? [teeth, teeth] : [teeth, line, teeth];
+        g.stamp(jawX, biteY, rows, { e: skin[3], s: skin[2], w: white[1] }, face);
+      }
     } else {
       const beardy = c.beard === 'long' || c.beard === 'short', mY = my + (beardy ? 1 : 0);
       // A stamp stays upright on screen. Draw the open mouth in head coordinates
