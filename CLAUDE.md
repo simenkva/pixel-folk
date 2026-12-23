@@ -92,4 +92,4 @@ Sections are marked `// ---` inside the `<script>`:
 
 ## The game
 
-Santa's Bad Day has its own older copy of `pixelfolk.js` and draws all characters live, not from sprite sheets. To update it, copy `pixelfolk.js` across, run that project's tests and play it. Ordinary-sized characters look the same. In the game: **never invent new enemies without the owner's approval**, no music during play, only sound effects, and cats walk on four legs.
+Santa's Bad Day has its own copy of `pixelfolk.js` (1.12 since 23 December 2026) and draws all characters live, not from sprite sheets. To update it, copy `pixelfolk.js` across, run that project's tests and play it. Check the game's pictures after the update: 1.12 made people and animals bigger, which moved Santa's life-hat icon and made him taller than the old fireplace, so the game needed changes. In the game: **never invent new enemies without the owner's approval**, no music during play, only sound effects, and cats walk on four legs.
