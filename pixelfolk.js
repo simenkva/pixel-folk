@@ -882,12 +882,12 @@
     const dome = (c.brain || 0) > .25;                                      // a big brain: a wide crown and a narrow chin
     const big = ell(hx, hy - .2, rx + .9, ry + .9);
     const shock = p.face === 'shock', jawDrop = shock ? 3 : p.face === 'oh' ? 1.5 : 0;
-    const jawX = hx + sa * R * .45, biteY = hy + R * .66, nasalX = hx + sa * R * .68;
+    const jawX = hx + sa * R * .45, biteY = hy + R * .61, nasalX = hx + sa * R * .68;
     let skull;
     if (bone) {
       // A short cranium leaves room for the cheekbones and teeth. Shade and mask
       // the whole skull together so the chin stays visible when the jaw drops.
-      const w = R * (.58 - .1 * abs(sa)), chin = hy + R * 1.06 + jawDrop;
+      const w = R * (.49 - .08 * abs(sa)), chin = hy + R * .94 + jawDrop;
       const jaw = poly([[jawX - w, hy + R * .24], [jawX + w, hy + R * .24],
         [jawX + w * .91, chin - R * .19], [jawX + w * .56, chin],
         [jawX - w * .56, chin], [jawX - w * .91, chin - R * .19]]);
@@ -1215,7 +1215,7 @@
       const grit = mad || feel === 'angry' || snarl;
       const red = pack(rgb('#cd435a')), enamel = white[1], shadow = mix32(white[2], enamel);
       if (bone) {
-        const X = jawX, Y = biteY, w = R * .47 * width;
+        const X = jawX, Y = biteY, w = R * .4 * width;
         const nx = nasalX, ny = hy + R * .26;
         for (const s of [-1, 1])
           g.mark(tube([[nx + s * .54, ny + .65], [nx + s * .18, ny - .1]], .48, .3), ink, face);
@@ -1287,9 +1287,9 @@
       else if (R < 7.4) g.dot(nasalX, ny, 2, 1, ink, face);
       else g.stamp(nasalX, ny, ['.e.', 'eee'], { e: ink }, face);
       if (jawDrop) {
-        g.mark(ell(jawX, biteY + jawDrop / 2, R * .39, jawDrop / 2 + .4), ink, face);
+        g.mark(ell(jawX, biteY + jawDrop / 2, R * .34, jawDrop / 2 + .4), ink, face);
       } else {
-        const narrow = R < 7.8, teeth = narrow ? 'wewew' : 'wewewew';
+        const narrow = R < 9, teeth = narrow ? 'wewew' : 'wewewew';
         const corners = narrow ? 'e...e' : 'e.....e';
         const line = 's'.repeat(teeth.length);
         const rows = feel === 'happy' ? [corners, teeth, line]
